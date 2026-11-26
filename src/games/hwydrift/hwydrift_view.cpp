@@ -11,6 +11,7 @@ namespace hwy {
 namespace {
 using platform::rgb;
 #include "sprite_data.inc"
+#include "coast_map.inc"
 constexpr uint16_t cream=rgb(255,242,203), ember=rgb(255,136,48), ice=rgb(91,233,245);
 constexpr uint16_t ink=rgb(15,28,35), tire=rgb(27,32,39), fadedMark=rgb(52,66,74);
 
@@ -101,15 +102,72 @@ struct Camera {
     }
 };
 
-void terrain(const Camera& cam) {
+struct Atlas {
+    const uint8_t* pixels;
+    const uint16_t* colors;
+    int width, height;
+    int index(int x,int y) const {
+        const uint8_t pair=pixels[y*(width/2)+(x>>1)];
+        return (x&1) ? pair&15 : pair>>4;
+    }
+};
+Atlas atlas(Track track) {
+    const bool coast=track==Track::LowTideLight;
+    return {coast ? coastPixels : mapPixels,coast ? coastPalette : palette,course(track).width,course(track).height};
+}
+static_assert(sizeof(coastPixels)==1024*548/2 && sizeof(mapPixels)==600*338/2,"Unexpected map dimensions");
+
+// The camera rotates the island under the tower. Height projects up the screen at every heading.
+void lighthouse(Vec base,float scale) {
+    if (base.x+12*scale<0 || base.x-12*scale>=135 || base.y<0 || base.y-44*scale>=240) return;
+    const Frame f(base.x,base.y,1,0,scale);
+    const float shaft[][2]={{-9,-1},{-6,-29},{6,-29},{9,-1},{4,1},{-4,1}};
+    polygon(f,shaft,cream);
+    const float shadow[][2]={{3,-29},{6,-29},{9,-1},{4,1}};
+    polygon(f,shadow,coastPalette[9]);
+    const float stripe[][2]={{-8,-16},{7,-16},{8,-10},{3,-9},{-4,-9},{-8,-10}};
+    polygon(f,stripe,coastPalette[11]);
+    box(f,-2,2,-6,0,ink);
+    box(f,-8,8,-31,-28,ink);             // balcony
+    box(f,-6,6,-38,-31,coastPalette[5]);
+    box(f,-4,-1,-37,-32,cream);          // lantern panes and central mullion
+    box(f,1,4,-37,-32,ember);
+    const float roof[][2]={{-8,-38},{0,-44},{8,-38},{5,-37},{-5,-37}};
+    polygon(f,roof,coastPalette[11]);
+}
+
+void selectScreen(Track choice) {
     auto& c=display::canvas();
+    const Course& circuit=course(choice);
+    const Atlas map=atlas(choice);
+    c.fillScreen(ink);
+    ui::shadowText("SELECT TRACK",67,37,1,cream);
+    // Render the actual circuit, including the start line and the surrounding scenery.
+    constexpr int w=125;
+    const int h=w*map.height/map.width;
+    const int top=90-h/2;
+    c.fillRect(4,top-1,w+2,h+2,map.colors[8]);
+    for (int y=0;y<h;++y) for (int x=0;x<w;++x)
+        c.drawPixel(5+x,top+y,map.colors[map.index(x*map.width/w,y*map.height/h)]);
+    if (choice==Track::LowTideLight)
+        lighthouse({5+lighthouseBase.x*w/map.width,top+lighthouseBase.y*h/map.height},float(w)/map.width);
+    ui::shadowText(circuit.name,67,145,1,cream);
+    char laps[12];
+    std::snprintf(laps,sizeof(laps),"%d LAPS",circuit.laps);
+    ui::shadowText(laps,67,162,1,ice);
+    for (int i=0;i<int(Track::Count);++i)
+        c.fillRect(67-int(Track::Count)*5+i*10,177,7,2,i==int(choice) ? cream : palette[6]);
+    ui::shadowText("B  NEXT TRACK",67,201,1,cream);
+    c.fillRoundRect(14,213,107,19,4,palette[13]);
+    ui::shadowText("A  RACE HERE",67,222,1,cream);
+}
+
+void terrain(const Camera& cam,Track track) {
+    auto& c=display::canvas();
+    const Atlas map=atlas(track);
     uint16_t colors[16];
     for (int i=0;i<16;++i) {
-#ifdef MIDDIFF_HOST_CANVAS
-        colors[i]=palette[i];
-#else
-        colors[i]=uint16_t((palette[i]<<8)|(palette[i]>>8));
-#endif
+        colors[i]=order(map.colors[i]);
     }
     // Inverse-map each scanline with fixed-point steps into the flash atlas.
     // Both display backends provide contiguous 16-bit sprite rows.
@@ -122,9 +180,8 @@ void terrain(const Camera& cam) {
         for (int x=0;x<135;++x,u+=dx,v+=dy) {
             const int wx=u>>16,wy=v>>16;
             int color=2;
-            if (unsigned(wx)<kMapWidth && unsigned(wy)<kMapHeight) {
-                const uint8_t pack=mapPixels[wy*(kMapWidth/2)+(wx>>1)];
-                color=(wx&1) ? pack&15 : pack>>4;
+            if (unsigned(wx)<unsigned(map.width) && unsigned(wy)<unsigned(map.height)) {
+                color=map.index(wx,wy);
             } else if (((unsigned(wx)*37u+unsigned(wy)*19u)&127u)<3) color=3;
             dst[y*135+x]=colors[color];
         }
@@ -166,15 +223,16 @@ void clockText(char* text,size_t size,uint32_t ticks) {
 
 void speedometer(Vec velocity) {
     auto& c=display::canvas();
-    constexpr int x=112, y=228, radius=17;
-    const float fraction=std::min(1.f,std::sqrt(velocity.dot(velocity))*kPoweredDrag/kEngineAcceleration);
-    c.fillRoundRect(90,207,44,33,5,ink);
+    constexpr int x=110, y=207, radius=19;
+    const float kmh=speedKmh(std::sqrt(velocity.dot(velocity)));
+    const float fraction=std::min(1.f,kmh/kDialMaxKmh);
+    c.fillRoundRect(85,184,50,56,5,ink);
     constexpr float start=-2.86f, sweep=2.58f;
     for (int i=0;i<=20;++i) {
         const float angle=start+sweep*i/20.f;
         const float cs=std::cos(angle),sn=std::sin(angle);
         const int len=i%5==0 ? 4 : 2;
-        const uint16_t color=i>=17 ? ember : palette[9];
+        const uint16_t color=i>=18 ? ember : i%5==0 ? cream : palette[8];
         c.drawLine(x+std::lround((radius-len)*cs),y+std::lround((radius-len)*sn),
                    x+std::lround(radius*cs),y+std::lround(radius*sn),color);
     }
@@ -183,8 +241,26 @@ void speedometer(Vec velocity) {
     c.fillTriangle(x-2,y,x+2,y,tipX,tipY,ice);
     c.drawLine(x,y,tipX,tipY,ice);
     char value[4];
-    std::snprintf(value,sizeof(value),"%02d",int(std::lround(100*fraction)));
-    ui::shadowText(value,x,235,1,cream);
+    ui::shadowText("0",91,211,1,cream);
+    ui::shadowText("200",124,211,1,ember);
+    std::snprintf(value,sizeof(value),"%d",int(std::lround(kmh)));
+    ui::shadowText(value,x,223,2,cream);
+    ui::shadowText("KM/H",x,236,1,ice);
+}
+
+void nitroGauge(const Kart& car) {
+    auto& c=display::canvas();
+    c.fillRoundRect(2,207,70,17,3,ink);
+    ui::shadowText("N2O",14,216,1,car.boostTicks ? ice : cream);
+    c.fillRect(27,213,24,5,palette[7]);
+    const int fill=std::lround(24*car.charge);
+    if (fill) c.fillRect(27,213,fill,5,ice);
+    for (int i=0;i<kMaxBottles;++i) {
+        const int x=55+i*8;
+        const auto color=i<car.bottles ? ice : palette[7];
+        c.fillRect(x+1,211,3,2,color);
+        c.fillRect(x,213,5,7,color);
+    }
 }
 
 void bandOf(float cx,float cy,const Vec& d,float u0,float u1,float v0,float v1,uint16_t color) {
@@ -262,6 +338,7 @@ void showcase(int x,int y,int w,int h,uint32_t ms,bool lobby) {
 }
 
 void Race::draw(int local,const arcade::DrawCtx& ctx) {
+    if (selecting) { selectScreen(choices[local]); return; }
     auto& c=display::canvas();
     const Kart& me=cars[local];
     const int count=solo ? 1 : 2;
@@ -289,11 +366,13 @@ void Race::draw(int local,const arcade::DrawCtx& ctx) {
         cameraAngle_=std::remainder(cameraAngle_+error*(1-std::exp(-elapsed*7.5f)),2*pi);
     }
     const float sn=std::sin(cameraAngle_),cs=std::cos(cameraAngle_);
-    const Vec middle={kMapWidth*.5f,kMapHeight*.5f};
-    const float zoom=.345f*std::pow(cameraZoom_/.345f,blend);
+    const Vec middle={circuit().width*.5f,circuit().height*.5f};
+    const float overview=std::min(207.f/circuit().width,131.f/circuit().height);
+    const float zoom=overview*std::pow(cameraZoom_/overview,blend);
     const Camera cam={middle+(cameraPos_-middle)*blend,{-sn,cs},{cs,sn},
                       zoom,120+(44+14*(1.8f-cameraZoom_)/.4f)*blend};
-    terrain(cam);
+    terrain(cam,track);
+    if (track==Track::LowTideLight) lighthouse(cam.screen(lighthouseBase),cam.zoom);
     if (tick!=drawTick_) {
         if (tick<drawTick_) {
             for (auto& car:marks_) for (auto& mark:car) mark.at=0;
@@ -335,6 +414,11 @@ void Race::draw(int local,const arcade::DrawCtx& ctx) {
     }
     for (int i=0;i<kProps;++i)
         obstacle(cam.screen(props[i].pos),cam.zoom,i%2,cam.right,cam.forward);
+    if (burgerActive) {
+        const Vec p=cam.screen(burgerPos);
+        if (p.x>=-5 && p.x<=139 && p.y>=11 && p.y<=230)
+            ui::drawBurger(std::lround(p.x),std::lround(p.y));
+    }
     for (int i=0;i<count;++i) {
         const Kart& k=cars[i];
         const Vec p=cam.screen(k.pos);
@@ -344,18 +428,26 @@ void Race::draw(int local,const arcade::DrawCtx& ctx) {
             c.fillCircle(std::lround(p.x),std::lround(p.y),2,i ? ice : ember);
         } else {
             const Vec h={std::cos(k.heading),std::sin(k.heading)};
-            kart(Frame(p.x,p.y,h.dot(cam.right),-h.dot(cam.forward),cam.zoom*kKartScale),i,k.impact>8);
+            const Frame body(p.x,p.y,h.dot(cam.right),-h.dot(cam.forward),cam.zoom*kKartScale);
+            if (k.boostTicks) {
+                const float tip=(tick/3)%2 ? -11.f : -9.f;
+                const float plume[][2]={{-4.f,-1.7f},{tip,0},{-4.f,1.7f}};
+                const float core[][2]={{-4.f,-.9f},{tip+2.f,0},{-4.f,.9f}};
+                polygon(body,plume,ice);
+                polygon(body,core,cream);
+            }
+            kart(body,i,k.impact>8);
         }
     }
     c.fillRect(0,0,135,16,ink);
     c.fillRect(0,225,135,15,ink);
     c.fillRect(38,6,3,8,local ? ice : ember);
     char label[20],time[16];
-    std::snprintf(label,sizeof(label),"%d/3",std::min(3,std::max(1,me.laps+1)));
+    std::snprintf(label,sizeof(label),"%d/%d",std::min(circuit().laps,std::max(1,me.laps+1)),circuit().laps);
     ui::shadowText(label,55,10,1,cream);
     clockText(time,sizeof(time),me.finish ? me.finish : tick);
     if (left>0) {
-        ui::shadowText("COPPER MILL",67,233,1,cream);
+        ui::shadowText(circuit().name,67,233,1,cream);
         if (left<=kCountTicks/60.f) {
             std::snprintf(label,sizeof(label),"%d",int(std::ceil(left)));
             ui::shadowText(label,67,40,2,ember);
@@ -364,6 +456,7 @@ void Race::draw(int local,const arcade::DrawCtx& ctx) {
         ui::shadowText(time,30,233,1,cream);
         if (me.drift || std::fabs(me.slip)>.055f) ui::shadowText("DRIFT",69,233,1,ember);
         speedometer(me.vel);
+        nitroGauge(me);
         if (tick<39) ui::shadowText("GO",67,40,2,ice);
     }
     if (me.wrongWay) ui::shadowText("WRONG WAY",67,34,1,cream);
@@ -389,7 +482,7 @@ void Race::sfx(uint32_t events) {
 void drawCard(int x,int y,int w,int h,uint32_t ms) { showcase(x,y,w,h,ms,false); }
 void drawLobby(uint32_t ms) {
     showcase(0,0,240,135,ms,true);
-    ui::shadowText("TILT STEER   A GAS   B DRIFT",120,113,1,cream);
+    ui::shadowText("TILT STEER  A GAS  B DRIFT  AA NITRO",120,113,1,cream);
 }
 }
 

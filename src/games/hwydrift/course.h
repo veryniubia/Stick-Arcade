@@ -1,4 +1,5 @@
 #pragma once
+#include <stdint.h>
 
 namespace hwy {
 struct Vec {
@@ -12,11 +13,18 @@ struct Vec {
 struct Road {
     Vec center, tangent;
     float section; // Continuous section index, zero at the timing line.
+    float halfWidth;
 };
-constexpr int kMapWidth = 600, kMapHeight = 338;
-constexpr float kHalfWidth = 17.4f; // Inner face of the drawn wall, past the kerb.
-int sections();
-Vec node(int index);
-Road nearestRoad(Vec position);
+enum class Track : uint8_t { CopperMill, LowTideLight, Count };
+struct CourseNode { Vec center; float halfWidth; };
+struct Course {
+    const char* name;
+    int width, height, laps;
+    const CourseNode* nodes;
+    int sections;
+    Vec props[5];
+    Road nearestRoad(Vec position) const;
+};
+const Course& course(Track track);
 }
 

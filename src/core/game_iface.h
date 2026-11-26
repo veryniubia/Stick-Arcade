@@ -38,6 +38,8 @@ public:
     // Called every frame while the match has not started yet (READY, countdown) so press counters can be
     // synchronised: a press made before the first step() must not count as a press during play.
     virtual void prime(const PadInput in[2]) { (void)in; }
+    // Host READY screen. A game with a pre-race choice can hold the countdown here.
+    virtual bool prepareStart(const PadInput in[2]) { prime(in); return true; }
     virtual MatchPhase phase() const = 0;
 
     // Full game state for the client's view. decode() must not change the state when it returns false.

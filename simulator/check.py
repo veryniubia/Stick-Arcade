@@ -55,6 +55,7 @@ def check_wheel():
         (out / 'settings-1.bin').write_bytes(data + bytes([crc]))
         actions = menu(5)
         tap(actions, 100, 'a')
+        tap(actions, 120, 'a')  # Confirm Copper Mill with the lobby B still held.
         actions += [(115, 'b', 1), (122, 'pitch', pitch), (135, 'shot', 'overview.ppm'),
                     (180, 'shot','overview-held.ppm'), (235,'shot','focus.ppm'),
                     (278,'shot','three.ppm'), (338,'shot','two.ppm'), (398,'shot','one.ppm'),
@@ -79,8 +80,8 @@ def check_wheel():
         # The DRIFT indicator must already be lit before A, with the lobby B still held.
         assert orange in [c for _,c in ready.crop((53,225,87,240)).getcolors()]
         assert orange not in [c for _,c in im.crop((53,225,87,240)).getcolors()]
-        assert ready.crop((95,212,129,229)).tobytes() != im.crop((95,212,129,229)).tobytes()
-        assert ready.crop((99,230,125,240)).tobytes() != im.crop((99,230,125,240)).tobytes()
+        assert ready.crop((90,186,131,209)).tobytes() != im.crop((90,186,131,209)).tobytes()
+        assert ready.crop((90,215,131,233)).tobytes() != im.crop((90,215,131,233)).tobytes()
         # With the car pointing forward, a short bank should turn the nose
         # relative to the lagging camera. Compare front and rear bodywork.
         pixels = [(x,y) for y in range(137,187) for x in range(41,94) if im.getpixel((x,y)) == orange]
@@ -91,7 +92,7 @@ def check_wheel():
 
     straight, center = drive('level', 0)
     assert drive('tabletop', 0, offset=12, pitch=90)[0] == straight, 'flat with saved aim trim'
-    assert drive('tremor', 4.5, offset=-8)[0] == straight, 'small tilt on the straight'
+    assert drive('tremor', 3.9, offset=-8)[0] == straight, 'tilt within the four-degree deadband'
     assert drive('right', 20)[1] > center + 1, 'right turn from an east-facing start'
     assert drive('left', -20)[1] < center - 1, 'left turn from an east-facing start'
     print('PASS HwyDrift wheel: level, saved aim trim, neutral band, left and right')
@@ -274,10 +275,13 @@ def check_link(name, index, images, both_sticks=False):
         if both_sticks:
             tap(actions, 175 if device == 1 else 240, 'b')
         if name == 'hwydrift-link':
-            actions += [(0, 'connected', 0), (390 if device == 1 else 415, 'a', 1),
-                        (480, 'tilt', 20 if device == 1 else -20),
-                        (484, 'b', 1), (500, 'tilt', 0), (504, 'b', 0),
-                        (510, 'shot', 'race.ppm')]
+            if device==2:
+                tap(actions,180,'b')
+                tap(actions,200,'a')
+            actions += [(0, 'connected', 0), (540 if device == 1 else 550, 'a', 1),
+                        (565, 'tilt', 20 if device == 1 else -20),
+                        (567, 'b', 1), (580, 'tilt', 0), (584, 'b', 0),
+                        (590, 'shot', 'race.ppm')]
         actions += [(600, 'shot', 'online.ppm')]
         script = out / 'input.txt'
         script.write_text(''.join(f'{f} {k} {v}\n' for f, k, v in sorted(actions)))

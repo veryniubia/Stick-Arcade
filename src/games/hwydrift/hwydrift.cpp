@@ -6,7 +6,7 @@
 namespace {
 arcade::IGame* create(void* mem, arcade::Arena&) { return new (mem) hwy::Race(); }
 }
-const arcade::GameInfo kHwyDriftInfo = {"hwydrift",7,4,sizeof(hwy::Race),0,create,2,true,false,false,true};
+const arcade::GameInfo kHwyDriftInfo = {"hwydrift",7,7,sizeof(hwy::Race),0,create,2,true,false,false,true};
 
 namespace hwy {
 namespace {
@@ -17,7 +17,7 @@ float inverseMass(int i) { return i%2 ? .55f : 1.6f; }
 
 void confine(Body& body, float radius, const Road& road) {
     const Vec offset = body.pos-road.center;
-    const float margin = kHalfWidth-radius;
+    const float margin = road.halfWidth-radius;
     const float dist = magnitude(offset);
     if (dist<=margin) return;
     const Vec normal = offset*(1.f/dist);
@@ -30,7 +30,7 @@ void confine(Body& body, float radius, const Road& road) {
 float scrape(Kart& car, const Road& road) {
     constexpr float probe = 1.7f*kKartScale, radius = 2.7f*kKartScale;
     const Vec dir = {std::cos(car.heading), std::sin(car.heading)};
-    const float margin = kHalfWidth-radius;
+    const float margin = road.halfWidth-radius;
     float impact = 0;
     bool touched = false;
     Vec along;
@@ -103,6 +103,15 @@ unsigned drive(Kart& car, const PadInput& pad, float dt) {
     }
     car.slip+=(targetSlip-car.slip)*std::min(1.f,dt*response);
     car.slip=std::max(-maxSlip,std::min(maxSlip,car.slip));
+    if (slide && car.bottles<kMaxBottles) {
+        const float angleFactor=std::min(1.f,std::max(0.f,(std::fabs(car.slip)-.12f)/.30f));
+        const float speedFactor=std::min(1.f,std::max(0.f,(speed-24.f)/44.f));
+        car.charge+=dt/3.f*angleFactor*speedFactor;
+        if (car.charge>=1.f) {
+            ++car.bottles;
+            car.charge-=1.f;
+        }
+    }
     // Grip follows the visible slide, so pressing or releasing B never steps the turning radius.
     const float looseness=std::min(1.f,std::fabs(car.slip)/.30f);
     const float radius = 8.f+speed*speed*(.0068f-.0044f*looseness);
@@ -115,18 +124,26 @@ unsigned drive(Kart& car, const PadInput& pad, float dt) {
     const Vec traction={std::cos(forceAngle),std::sin(forceAngle)};
     const float forward = car.vel.dot(traction);
     const Vec side = car.vel-traction*forward;
-    const float drag = (pad.a ? kPoweredDrag : 1.65f)+.20f*std::fabs(car.slip);
+    const bool boosting=car.boostTicks>0;
+    const bool powered=pad.a || boosting;
+    const float drag = (powered ? kPoweredDrag : 1.65f)+.20f*std::fabs(car.slip);
     const float damping = std::max(0.f,1.f-(13.f-7.2f*looseness)*dt);
-    float along = forward+((pad.a ? kEngineAcceleration : 0.f)-drag*forward)*dt;
+    // Extra thrust carries a kart from 150 to about 190 km/h in two seconds.
+    const float thrust=(powered ? kEngineAcceleration : 0.f)+(boosting ? 26.f : 0.f);
+    float along = forward+(thrust-drag*forward)*dt;
     if (pad.a) {
         // Tyres bleeding off sideways speed hand part of it back, and a clean exit from a deep slide pulls forward.
-        along += .3f*magnitude(side)*(1.f-damping);
-        if (!slide) along += 100.f*std::max(0.f,std::fabs(car.slip)-.12f)*dt;
+        float recovered=.3f*magnitude(side)*(1.f-damping);
+        if (!slide) recovered+=100.f*std::max(0.f,std::fabs(car.slip)-.12f)*dt;
+        // Fade the tyre recovery above straight-line speed, leaving the red zone for nitro.
+        const float headroom=std::max(0.f,std::min(1.f,(165.f-speedKmh(speed))/15.f));
+        along+=recovered*headroom;
     }
-    if (!pad.a && std::fabs(along)<.4f) along=0;
+    if (!powered && std::fabs(along)<.4f) along=0;
     car.vel = traction*along+side*damping;
     car.pos = car.pos+car.vel*dt;
     if (car.impact) --car.impact;
+    if (boosting) --car.boostTicks;
     return entering ? Race::Slide : 0;
 }
 
@@ -136,16 +153,17 @@ void hit(Kart& car, float closing, unsigned& events) {
     events |= Race::Hit;
 }
 
-unsigned score(Kart& car, const Road& road, uint32_t tick) {
+unsigned score(Kart& car, const Road& road, uint32_t tick, const Course& circuit) {
     const float difference=road.section-car.section;
     car.section=road.section;
     car.wrongWay=car.vel.dot(road.tangent)<-5;
-    if (difference>sections()*.5f && car.laps>-32000) --car.laps;
-    if (difference>=-sections()*.5f) return 0;
-    if (++car.laps<kLaps) return car.laps>0 ? Race::Lap : 0;
+    if (difference>circuit.sections*.5f && car.laps>-32000) --car.laps;
+    if (difference>=-circuit.sections*.5f) return 0;
+    if (++car.laps<circuit.laps) return car.laps>0 ? Race::Lap : 0;
     car.finish=tick;
     car.vel={};
     car.slip=0;
+    car.boostTicks=0;
     car.drift=car.wrongWay=false;
     return Race::Finished;
 }
@@ -156,28 +174,129 @@ void writeBody(arcade::Writer& w,const Body& body) {
     w.i16(arcade::q16(body.vel.x,100));
     w.i16(arcade::q16(body.vel.y,100));
 }
-bool readBody(arcade::Reader& r,Body& body) {
+bool readBody(arcade::Reader& r,Body& body,const Course& circuit) {
     body.pos={r.u16()/64.f,r.u16()/64.f};
     body.vel={r.i16()*.01f,r.i16()*.01f};
-    return body.pos.x<kMapWidth && body.pos.y<kMapHeight && body.vel.dot(body.vel)<16000;
+    return body.pos.x<circuit.width && body.pos.y<circuit.height && body.vel.dot(body.vel)<16000;
 }
 }
 
-void Race::begin(arcade::Mode mode, uint32_t) {
+void Race::begin(arcade::Mode mode, uint32_t seed) {
     *this=Race();
+    seed_=seed;
     solo=mode==arcade::Mode::Solo;
-    introTicks=solo ? kGridTicks : 0;
     localPlayer_=mode==arcade::Mode::Client;
+}
+
+void Race::setGrid() {
+    selecting=false;
+    introTicks=solo ? kGridTicks : 0;
     for (int i=0;i<2;++i) {
-        cars[i].pos=node(0)+Vec{3,solo ? 0.f : (i ? 4.f : -4.f)};
-        cars[i].section=nearestRoad(cars[i].pos).section;
+        cars[i].pos=circuit().nodes[0].center+Vec{3,solo ? 0.f : (i ? 4.f : -4.f)};
+        cars[i].section=circuit().nearestRoad(cars[i].pos).section;
     }
-    const Vec positions[kProps]={{425,272},{550,175},{365,194},{220,92},{90,188}};
-    for (int i=0;i<kProps;++i) props[i].pos=positions[i];
+    for (int i=0;i<kProps;++i) props[i].pos=circuit().props[i];
+    placeBurger();
+}
+
+void Race::placeBurger() {
+    const Course& map=circuit();
+    uint32_t random=seed_;
+    auto sample=[&]() {
+        random=random*1664525u+1013904223u;
+        return float(random>>8)*(1.f/16777216.f);
+    };
+    // Start on a random segment, walking on only if the grid or a prop blocks it.
+    int section=int(sample()*map.sections);
+    for (int n=0;n<map.sections;++n,section=(section+1)%map.sections) {
+        const auto& a=map.nodes[section];
+        const auto& b=map.nodes[section+1];
+        const Vec axis=b.center-a.center;
+        const float length=magnitude(axis);
+        if (length<.01f) continue;
+        const float t=sample();
+        const float width=a.halfWidth+(b.halfWidth-a.halfWidth)*t;
+        const float lateral=(2.f*sample()-1.f)*(width-7.f);
+        const Vec pos=a.center+axis*t+Vec{-axis.y,axis.x}*(lateral/length);
+        const Vec grid=pos-map.nodes[0].center;
+        if (grid.dot(grid)<42.f*42.f) continue;
+        bool clear=true;
+        for (const Body& prop:props) {
+            const Vec delta=pos-prop.pos;
+            if (delta.dot(delta)<12.f*12.f) clear=false;
+        }
+        if (clear) {
+            burgerPos=pos;
+            burgerActive=true;
+            return;
+        }
+    }
+}
+
+void Race::collectBurger() {
+    if (!burgerActive) return;
+    constexpr float reach=carRadius+3.f;
+    float nearest=reach*reach;
+    int winner=-1;
+    for (int i=0;i<(solo ? 1 : 2);++i) {
+        if (cars[i].finish || cars[i].bottles>=kMaxBottles) continue;
+        const Vec delta=cars[i].pos-burgerPos;
+        const float d2=delta.dot(delta);
+        if (d2<nearest || (d2==nearest && (winner<0 || (seed_&1)))) {
+            nearest=d2;
+            winner=i;
+        }
+    }
+    if (winner>=0) {
+        ++cars[winner].bottles;
+        burgerActive=false;
+    }
+}
+
+void Race::checkBoostInput(int player,const PadInput& pad) {
+    Kart& car=cars[player];
+    const PadInput& previous=previousPads_[player];
+    unsigned presses=uint8_t(pad.aCount-previous.aCount);
+    if (presses>=128) presses=0; // A reset/backward counter is not a burst of taps.
+    if (!presses && pad.a && !previous.a) presses=1;
+    previousPads_[player]=pad;
+    auto& window=tapWindow_[player];
+    if (car.boostTicks) { window=0; return; }
+    if (presses>=2 || (presses && window)) {
+        if (car.bottles) {
+            --car.bottles;
+            car.boostTicks=kBoostTicks;
+        }
+        window=0;
+    } else if (presses) window=18; // Inclusive 300 ms at 60 Hz.
+    else if (window) --window;
 }
 
 void Race::prime(const PadInput pads[2]) {
-    for (int i=0;i<(solo ? 1 : 2);++i) cars[i].drift=pads[i].b;
+    for (int i=0;i<(solo ? 1 : 2);++i) {
+        previousPads_[i]=pads[i];
+        tapWindow_[i]=0;
+        cars[i].drift=pads[i].b;
+    }
+    primed_=true;
+}
+
+bool Race::prepareStart(const PadInput pads[2]) {
+    if (selecting && primed_) {
+        for (int i=0;i<(solo ? 1 : 2);++i) {
+            const PadInput& previous=previousPads_[i];
+            unsigned moves=uint8_t(pads[i].bCount-previous.bCount);
+            if (!moves && pads[i].b && !previous.b) moves=1;
+            choices[i]=Track((unsigned(choices[i])+moves)%unsigned(Track::Count));
+            if (pads[i].aCount!=previous.aCount || (pads[i].a && !previous.a)) {
+                track=choices[i]; // Host input wins an exact tie on the authoritative frame.
+                setGrid();
+                break;
+            }
+        }
+    }
+    prime(pads);
+    return !selecting;
 }
 
 arcade::MatchPhase Race::phase() const {
@@ -185,6 +304,7 @@ arcade::MatchPhase Race::phase() const {
 }
 
 uint32_t Race::step(float dt, const PadInput pads[2]) {
+    if (selecting) { prepareStart(pads); return 0; }
     if (phase()==arcade::MatchPhase::MatchEnd) return 0;
     if (introTicks) {
         prime(pads);
@@ -194,8 +314,11 @@ uint32_t Race::step(float dt, const PadInput pads[2]) {
     ++tick;
     unsigned events[2]={};
     const int count=solo ? 1 : 2;
-    for (int i=0;i<count;++i)
-        if (!cars[i].finish) events[i]=drive(cars[i],pads[i],dt);
+    for (int i=0;i<count;++i) {
+        if (cars[i].finish) continue;
+        checkBoostInput(i,pads[i]);
+        events[i]=drive(cars[i],pads[i],dt);
+    }
     for (int j=0;j<kProps;++j) {
         Body& p=props[j];
         p.vel=p.vel*std::max(0.f,1.f-dt*(j%2 ? 5.5f : 2.7f));
@@ -212,7 +335,7 @@ uint32_t Race::step(float dt, const PadInput pads[2]) {
                 float closing=contact(cars[i],props[j],carRadius+propRadius(j),1,inverseMass(j));
                 hit(cars[i],closing,events[i]);
             }
-            confine(props[j],propRadius(j),nearestRoad(props[j].pos));
+            confine(props[j],propRadius(j),circuit().nearestRoad(props[j].pos));
         }
         if (!solo && !cars[0].finish && !cars[1].finish) {
             float closing=contact(cars[0],cars[1],2*carRadius,1,1);
@@ -220,11 +343,12 @@ uint32_t Race::step(float dt, const PadInput pads[2]) {
         }
         for (int i=0;i<count;++i) {
             if (cars[i].finish) continue;
-            const Road road=nearestRoad(cars[i].pos);
+            const Road road=circuit().nearestRoad(cars[i].pos);
             hit(cars[i],scrape(cars[i],road),events[i]);
-            if (pass==1) events[i] |= score(cars[i],road,tick);
+            if (pass==1) events[i] |= score(cars[i],road,tick,circuit());
         }
     }
+    collectBurger();
     return events[0] | (events[1]<<4);
 }
 
@@ -232,6 +356,9 @@ void Race::encode(arcade::Writer& w) const {
     w.u32(tick);
     w.u8(solo);
     w.u16(introTicks);
+    w.u8(selecting);
+    w.u8(uint8_t(track));
+    for (Track choice:choices) w.u8(uint8_t(choice));
     for (const Kart& k:cars) {
         writeBody(w,k);
         w.i16(arcade::q16(k.heading,1000));
@@ -241,8 +368,14 @@ void Race::encode(arcade::Writer& w) const {
         w.u8(static_cast<unsigned>(k.drift) | (static_cast<unsigned>(k.wrongWay)<<1));
         w.u8(k.impact);
         w.u32(k.finish);
+        w.u8(k.bottles);
+        w.u8(k.boostTicks);
+        w.u16(uint16_t(k.charge*65536.f));
     }
     for (const Body& b:props) writeBody(w,b);
+    w.u8(burgerActive);
+    w.u16(uint16_t(std::lround(burgerPos.x*64.f)));
+    w.u16(uint16_t(std::lround(burgerPos.y*64.f)));
 }
 
 bool Race::decode(arcade::Reader& r) {
@@ -253,8 +386,18 @@ bool Race::decode(arcade::Reader& r) {
     next.solo=single!=0;
     next.introTicks=r.u16();
     if (next.introTicks>kGridTicks || (!next.solo && next.introTicks)) return false;
+    const uint8_t selecting=r.u8();
+    if (selecting>1 || (selecting && (next.tick || next.introTicks))) return false;
+    next.selecting=selecting!=0;
+    next.track=Track(r.u8());
+    if (next.track>=Track::Count) return false;
+    for (Track& choice:next.choices) {
+        choice=Track(r.u8());
+        if (choice>=Track::Count) return false;
+    }
+    const Course& circuit=next.circuit();
     for (Kart& k:next.cars) {
-        if (!readBody(r,k)) return false;
+        if (!readBody(r,k,circuit)) return false;
         k.heading=r.i16()*.001f;
         k.slip=r.i16()*.001f;
         k.section=r.u16()*.01f;
@@ -264,10 +407,19 @@ bool Race::decode(arcade::Reader& r) {
         k.wrongWay=flags&2;
         k.impact=r.u8();
         k.finish=r.u32();
-        if (std::fabs(k.heading)>3.143f || std::fabs(k.slip)>.671f || k.section>sections() || k.laps>kLaps ||
-            flags>3 || k.impact>14 || k.finish>next.tick || bool(k.finish)!=(k.laps==kLaps)) return false;
+        k.bottles=r.u8();
+        k.boostTicks=r.u8();
+        k.charge=r.u16()/65536.f;
+        if (k.bottles>kMaxBottles || k.boostTicks>kBoostTicks || (k.finish && k.boostTicks)) return false;
+        if (std::fabs(k.heading)>3.143f || std::fabs(k.slip)>.671f || k.section>circuit.sections || k.laps>circuit.laps ||
+            flags>3 || k.impact>14 || k.finish>next.tick || bool(k.finish)!=(k.laps==circuit.laps)) return false;
     }
-    for (Body& b:next.props) if (!readBody(r,b)) return false;
+    for (Body& b:next.props) if (!readBody(r,b,circuit)) return false;
+    const unsigned active=r.u8();
+    next.burgerPos={r.u16()/64.f,r.u16()/64.f};
+    if (active>1 || (active && next.selecting) ||
+        next.burgerPos.x>=circuit.width || next.burgerPos.y>=circuit.height) return false;
+    next.burgerActive=active!=0;
     if (!r.ok || r.pos!=r.len) return false;
     *this=next;
     return true;

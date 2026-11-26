@@ -3,12 +3,22 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 void hwy::Race::draw(int,const arcade::DrawCtx&) {}
 void hwy::Race::sfx(uint32_t) {}
 using namespace hwy;
 constexpr float dt=1.f/60;
 constexpr float pi=3.14159265f;
+
+static void startRace(Race& race,arcade::Mode mode,Track track=Track::CopperMill,uint32_t seed=0) {
+    race.begin(mode,seed);
+    PadInput pads[2]={};
+    race.prime(pads);
+    pads[0].bCount=uint8_t(track);
+    ++pads[0].aCount;
+    assert(race.prepareStart(pads) && race.track==track);
+}
 
 static void checkSnapshot(const Race& source) {
     arcade::Writer data;
@@ -23,7 +33,7 @@ static void checkSnapshot(const Race& source) {
         arcade::Reader truncated(data.buf,size);
         assert(!copy.decode(truncated));
     }
-    data.buf[7]=data.buf[8]=0xff; // Position outside the atlas.
+    data.buf[13]=data.buf[14]=0xff; // Y position outside either atlas.
     arcade::Reader invalid(data.buf,data.n);
     assert(!copy.decode(invalid));
     arcade::Writer after;
@@ -33,9 +43,9 @@ static void checkSnapshot(const Race& source) {
 
 static void follow(Race& race,PadInput pads[2],int direction) {
     const Kart& k=race.cars[0];
-    const int n=sections();
+    const int n=race.circuit().sections;
     const int ahead=(int(std::lround(k.section))+direction*3+n)%n;
-    const Vec target=node(ahead)-k.pos;
+    const Vec target=race.circuit().nodes[ahead].center-k.pos;
     const float error=std::remainder(std::atan2(target.y,target.x)-k.heading,2*pi);
     pads[0].a=true;
     pads[0].aim=error*65;
@@ -43,7 +53,7 @@ static void follow(Race& race,PadInput pads[2],int direction) {
 }
 static float turningRadius(float speed,bool drift) {
     Race r;
-    r.begin(arcade::Mode::Host,0);
+    startRace(r,arcade::Mode::Host);
     PadInput pads[2];
     pads[0].aim=28;
     pads[0].b=drift;
@@ -58,7 +68,7 @@ static float slideAngle(const Kart& k) {
 
 static void checkDriftExit() {
     Race r;
-    r.begin(arcade::Mode::Host,0);
+    startRace(r,arcade::Mode::Host);
     auto& k=r.cars[0];
     k.pos.x+=60;
     k.vel={70,0};
@@ -93,7 +103,7 @@ static float magnitude(Vec v) { return std::sqrt(v.dot(v)); }
 
 static void checkSlideControl() {
     Race r;
-    r.begin(arcade::Mode::Host,0);
+    startRace(r,arcade::Mode::Host);
     auto& k=r.cars[0];
     k.pos.x+=60;
     k.vel={76,0};
@@ -115,7 +125,7 @@ static void checkSlideControl() {
     assert(flick>.08f && flick<.3f);
     for (int i=0;i<25;++i) r.step(dt,pads);
     const float held=k.slip;
-    assert(held>.2f && std::fabs(k.pos.y-node(0).y)<10);
+    assert(held>.2f && std::fabs(k.pos.y-r.circuit().nodes[0].center.y)<10);
     // Light opposite lock trims the slide without ending it.
     Race trim=r;
     PadInput light[2]={};
@@ -133,12 +143,12 @@ static void checkSlideControl() {
 }
 
 static void checkWalls() {
-    const Vec start=node(0)+Vec{40,0};
+    const Vec start=course(Track::CopperMill).nodes[0].center+Vec{40,0};
     Race r;
     PadInput pads[2];
     pads[0].a=true;
     // Head on: stopped by the drawn wall, with an impact event.
-    r.begin(arcade::Mode::Host,0);
+    startRace(r,arcade::Mode::Host);
     auto& k=r.cars[0];
     k.pos=start;
     k.heading=pi/2;
@@ -146,25 +156,189 @@ static void checkWalls() {
     uint32_t events=0;
     for (int i=0;i<60;++i) events|=r.step(dt,pads)&15;
     assert(events&Race::Hit);
-    assert(std::fabs(k.pos.y-start.y)<=kHalfWidth);
+    assert(std::fabs(k.pos.y-start.y)<=r.circuit().nodes[0].halfWidth);
     // Glancing: the kart keeps most of its speed and is steered along the wall.
-    r.begin(arcade::Mode::Host,0);
+    startRace(r,arcade::Mode::Host);
     k.pos=start+Vec{0,10};
     k.heading=.2f;
     k.vel={78,15.9f};
     pads[0].a=true;
     for (int i=0;i<40;++i) r.step(dt,pads);
     std::printf("Wall: glancing exit speed %.1f, heading %.3f, y offset %.1f\n",magnitude(k.vel),k.heading,k.pos.y-start.y);
-    assert(std::fabs(k.pos.y-start.y)<=kHalfWidth);
+    assert(std::fabs(k.pos.y-start.y)<=r.circuit().nodes[0].halfWidth);
     assert(std::fabs(k.heading)<.2f && magnitude(k.vel)>50);
 }
+static void checkCoast() {
+    Race race;
+    PadInput pads[2]={};
+    race.begin(arcade::Mode::Solo,0);
+    pads[0].a=pads[0].b=true;
+    pads[0].aCount=pads[0].bCount=255;
+    race.prime(pads);
+    for (int i=0;i<400;++i) race.step(dt,pads);
+    assert(race.selecting && race.tick==0 && race.choices[0]==Track::CopperMill);
+    pads[0].a=pads[0].b=false;
+    race.step(dt,pads);
+    ++pads[0].bCount;
+    race.step(dt,pads);
+    assert(race.selecting && race.choices[0]==Track::LowTideLight);
+    checkSnapshot(race);
+    ++pads[0].aCount;
+    race.step(dt,pads);
+    assert(!race.selecting && race.introTicks==kGridTicks);
+    while (!race.cars[0].finish && race.tick<9000) follow(race,pads,1);
+    assert(race.cars[0].finish && race.cars[0].laps==2);
+    checkSnapshot(race);
+    std::printf("Low Tide Light: two laps %.2fs\n",race.tick/60.f);
+
+    // A 20-unit offset is legal on the home straight but hits the northern sea wall.
+    const Course& coast=race.circuit();
+    for (int i=0;i<2;++i) {
+        startRace(race,arcade::Mode::Host,Track::LowTideLight);
+        auto& k=race.cars[0];
+        const Vec center=coast.nearestRoad(i ? Vec{310,79} : Vec{430,475}).center;
+        k.pos=center+Vec{0,20};
+        const Vec before=k.pos;
+        race.step(dt,pads);
+        assert(i ? k.pos.y<before.y-3 : std::fabs(k.pos.y-before.y)<.1f);
+    }
+    race.begin(arcade::Mode::Host,0);
+    race.prime(pads);
+    ++pads[1].bCount;
+    ++pads[0].aCount;
+    ++pads[1].aCount;
+    assert(race.prepareStart(pads) && race.track==Track::CopperMill);
+    assert(std::fabs(speedKmh(kEngineAcceleration/kPoweredDrag)-150.f)<.001f);
+}
+static void checkBurgers() {
+    Race race;
+    PadInput pads[2]={};
+    pads[0].aCount=1; // Selection consumed the first press.
+    for (Track track:{Track::CopperMill,Track::LowTideLight}) {
+        Vec last;
+        for (unsigned seed=0;seed<100;++seed) {
+            startRace(race,arcade::Mode::Host,track,seed*2654435761u);
+            const Vec pos=race.burgerPos;
+            const Road road=race.circuit().nearestRoad(pos);
+            assert(race.burgerActive && magnitude(pos-road.center)<road.halfWidth-5);
+            assert(magnitude(pos-race.circuit().nodes[0].center)>41.99f);
+            for (const Body& prop:race.props) assert(magnitude(pos-prop.pos)>=12.f);
+            assert(magnitude(pos-last)>.01f);
+            last=pos;
+        }
+        checkSnapshot(race);
+        const Vec pos=race.burgerPos;
+        // Both cars are in reach without touching each other. The nearer car takes it.
+        race.cars[0].pos=pos+Vec{-5,0};
+        race.cars[1].pos=pos+Vec{3.5f,0};
+        race.cars[1].charge=.5f;
+        race.step(dt,pads);
+        assert(!race.burgerActive && !race.cars[0].bottles && race.cars[1].bottles==1);
+        assert(race.cars[1].charge==.5f);
+        race.step(dt,pads);
+        assert(race.cars[1].bottles==1 && !race.burgerActive);
+        startRace(race,arcade::Mode::Host,track,99*2654435761u);
+        assert(magnitude(race.burgerPos-pos)==0);
+        race.cars[0].pos=pos;
+        race.cars[0].bottles=kMaxBottles;
+        race.step(dt,pads);
+        assert(race.burgerActive && race.cars[0].bottles==kMaxBottles);
+        race.cars[0].bottles=1;
+        race.step(dt,pads);
+        assert(!race.burgerActive && race.cars[0].bottles==kMaxBottles);
+    }
+}
+
+static void checkDriftCharge() {
+    Race race;
+    startRace(race,arcade::Mode::Host);
+    Kart& k=race.cars[0];
+    const Vec straight=k.pos+Vec{60,0};
+    PadInput pads[2]={};
+    pads[0].a=pads[0].b=true;
+    // Repeat real driving steps on a clear stretch to isolate the charge curve from walls.
+    auto driveAt=[&](float speed,float steering,int frames) {
+        pads[0].aim=steering;
+        for (int n=0;n<frames;++n) {
+            k.pos=straight;
+            k.heading=0;
+            k.vel={speed,0};
+            race.step(dt,pads);
+        }
+    };
+    driveAt(80,0,120);
+    driveAt(10,22,120);
+    assert(k.charge==0 && !k.bottles);
+    driveAt(80,22,95);
+    assert(k.charge>.45f && k.charge<.55f);
+    const float saved=k.charge;
+    pads[0].b=false;
+    driveAt(80,0,60);
+    assert(k.charge==saved);
+    pads[0].b=true;
+    driveAt(80,22,100);
+    assert(k.bottles==1 && k.charge<.1f);
+    driveAt(80,22,190);
+    assert(k.bottles==2);
+    const float full=k.charge;
+    driveAt(80,22,200);
+    assert(k.bottles==2 && k.charge==full);
+}
+
+static void checkNitro() {
+    Race race;
+    startRace(race,arcade::Mode::Solo,Track::LowTideLight);
+    Kart& k=race.cars[0];
+    PadInput pads[2]={};
+    pads[0].a=true;
+    pads[0].aCount=254;
+    k.bottles=2;
+    while (race.introTicks) race.step(dt,pads);
+    auto step=[&]{race.step(dt,pads);};
+    step();
+    assert(k.vel.x>0 && k.bottles==2 && !k.boostTicks);
+    ++pads[0].aCount;
+    for (int n=0;n<19;++n) step();
+    ++pads[0].aCount; // Wrap to zero. Late second press becomes a new first press.
+    step();
+    assert(!k.boostTicks && k.bottles==2);
+    pads[0].a=false;
+    for (int n=0;n<17;++n) step();
+    k.pos=race.circuit().nodes[0].center-Vec{290,0};
+    k.section=race.circuit().nearestRoad(k.pos).section;
+    k.vel={kEngineAcceleration/kPoweredDrag,0};
+    ++pads[0].aCount; // Exactly 18 ticks since the last press.
+    step();
+    assert(k.bottles==1 && k.boostTicks==119);
+    checkSnapshot(race);
+    pads[0].aCount+=2;
+    for (int n=1;n<120;++n) {
+        step();
+        assert(k.boostTicks==119-n && k.bottles==1);
+    }
+    const float peak=speedKmh(magnitude(k.vel));
+    assert(peak>=185 && peak<=195);
+    step();
+    assert(speedKmh(magnitude(k.vel))<peak);
+    pads[0].aCount+=2; // Two taps coalesced into a single remote input update.
+    pads[0].a=pads[0].b=true;
+    pads[0].aim=16;
+    step();
+    assert(k.drift && k.slip>0 && k.boostTicks==119 && k.bottles==0);
+    std::printf("Nitro: 120 ticks, %.1f km/h off throttle, 18-tick double tap\n",peak);
+}
+
 int main() {
+    checkBurgers();
+    checkDriftCharge();
+    checkNitro();
+    checkCoast();
     checkDriftExit();
     checkSlideControl();
     checkWalls();
     Race race;
     PadInput pads[2];
-    race.begin(arcade::Mode::Solo,0);
+    startRace(race,arcade::Mode::Solo);
     const Vec grid=race.cars[0].pos;
     pads[0].stickX=pads[0].stickY=100;
     pads[0].b=pads[0].a=true;
@@ -194,7 +368,7 @@ int main() {
     float speed=k.vel.dot(k.vel);
     race.step(dt,pads);
     assert(std::fabs(k.heading-previous)<.01f && !k.drift && k.vel.dot(k.vel)<speed);
-    race.begin(arcade::Mode::Solo,0);
+    startRace(race,arcade::Mode::Solo);
     pads[0].a=true;
     for (int n=0;n<650 && k.pos.x<470;++n) {
         pads[0].aim=n%2 ? 3.9f : -3.9f;
@@ -204,7 +378,7 @@ int main() {
     assert(k.pos.x>=470);
     pads[0]={};
     for (int j=0;j<2;++j) {
-        race.begin(arcade::Mode::Solo,0);
+        startRace(race,arcade::Mode::Solo);
         while (race.introTicks) race.step(dt,pads);
         Body& prop=race.props[j];
         prop.pos=grid+Vec{55,0};
@@ -215,13 +389,13 @@ int main() {
         assert((events&Race::Hit) && prop.pos.x>initial.x+1 && k.vel.x<40);
         checkSnapshot(race);
     }
-    race.begin(arcade::Mode::Host,0);
+    startRace(race,arcade::Mode::Host);
     race.cars[1].pos=k.pos+Vec{5.8f,0};
     k.vel={32,0};
     const unsigned bump=race.step(dt,pads);
     assert((bump&Race::Hit) && ((bump>>4)&Race::Hit));
     assert(race.cars[1].vel.x>10 && k.vel.x<25);
-    race.begin(arcade::Mode::Solo,0);
+    startRace(race,arcade::Mode::Solo);
     bool warned=false;
     while (race.tick<1800 && k.laps>=0) {
         follow(race,pads,-1);
@@ -234,7 +408,7 @@ int main() {
     while (race.tick<12000 && !k.finish) follow(race,pads,1);
     assert(k.finish && race.phase()==arcade::MatchPhase::MatchEnd);
     checkSnapshot(race);
-    race.begin(arcade::Mode::Solo,0);
+    startRace(race,arcade::Mode::Solo);
     while (!k.finish && race.tick<6000) follow(race,pads,1);
     assert(k.finish && k.laps==3 && race.cars[1].pos.x==grid.x);
     const uint32_t finish=k.finish;

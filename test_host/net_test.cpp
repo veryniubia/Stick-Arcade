@@ -932,12 +932,19 @@ static void testHwyDriftOverNetwork() {
     auto bothOnGrid=[&] {
         return host.s.status()==Status::Countdown && client.s.status()==Status::Countdown;
     };
+    auto& race=static_cast<hwy::Race&>(*host.gi.game);
+    auto& mirror=static_cast<hwy::Race&>(*client.gi.game);
+    l.run(3500);
+    CHECK(host.s.status()==Status::Ready && client.s.status()==Status::Ready);
+    ++client.in.pad.bCount;
+    CHECK(l.runUntil(1000,[&]{return mirror.choices[1]==hwy::Track::LowTideLight;}));
+    CHECK(mirror.selecting && mirror.choices[0]==hwy::Track::CopperMill);
+    ++client.in.pad.aCount;
     CHECK(l.runUntil(30000,[&]{return bothOnGrid() && client.s.countdownSec()>4.f;}));
     CHECK(l.runUntil(4500,[&]{return bothOnGrid() && host.s.countdownSec()<2.5f
                                                     && client.s.countdownSec()<2.5f;}));
     CHECK(l.runUntil(30000,[&]{return bothPlaying(l);}));
-    auto& race=static_cast<hwy::Race&>(*host.gi.game);
-    auto& mirror=static_cast<hwy::Race&>(*client.gi.game);
+    CHECK(race.track==hwy::Track::LowTideLight && mirror.track==race.track);
     const float grid=race.cars[0].pos.x;
     client.in.pad.b=true;
     CHECK(l.runUntil(1500,[&]{return mirror.cars[1].drift;}));
@@ -949,17 +956,31 @@ static void testHwyDriftOverNetwork() {
     const float tyreX=race.props[0].pos.x;
     race.props[0].pos.y=race.cars[1].pos.y;
     CHECK(l.runUntil(4000,[&]{return mirror.props[0].pos.x>tyreX+3;}));
+    CHECK(race.burgerActive && mirror.burgerActive);
+    CHECK(std::fabs(mirror.burgerPos.x-race.burgerPos.x)<.01f &&
+          std::fabs(mirror.burgerPos.y-race.burgerPos.y)<.01f);
+    race.burgerPos=race.cars[1].pos;
+    client.in.pad.a=false;
+    CHECK(l.runUntil(1000,[&]{return !mirror.burgerActive && mirror.cars[1].bottles==1;}));
+    ++client.in.pad.aCount;
+    client.in.pad.a=true;
+    l.run(65);
+    client.in.pad.a=false;
+    l.run(65);
+    ++client.in.pad.aCount;
+    client.in.pad.a=true;
+    CHECK(l.runUntil(1000,[&]{return mirror.cars[1].boostTicks && !mirror.cars[1].bottles;}));
     l.cut=true; l.run(1000);
     CHECK(host.s.status()==Status::LinkLost && client.s.status()==Status::LinkLost);
     l.cut=false;
     CHECK(l.runUntil(4000,[&]{return bothPlaying(l);}));
     for(int i=0;i<2;++i) {
         auto& k=race.cars[i];
-        k.pos=hwy::node(0)+hwy::Vec{-2.f-4*i,i ? 4.f : -4.f};
-        k.section=hwy::nearestRoad(k.pos).section;
+        k.pos=race.circuit().nodes[0].center+hwy::Vec{-2.f-4*i,i ? 4.f : -4.f};
+        k.section=race.circuit().nearestRoad(k.pos).section;
         k.heading=0;
         k.vel={30,0};
-        k.laps=2;
+        k.laps=race.circuit().laps-1;
     }
     CHECK(l.runUntil(4000,[&]{return mirror.phase()==arcade::MatchPhase::MatchEnd;}));
     CHECK(mirror.cars[0].finish==race.cars[0].finish && mirror.cars[1].finish==race.cars[1].finish);
@@ -967,7 +988,11 @@ static void testHwyDriftOverNetwork() {
     host.in.again=true; l.run(250);
     client.in.again=true;
     CHECK(l.runUntil(4000,[&]{return race.tick==0 && mirror.cars[0].finish==0;}));
+    CHECK(race.selecting && mirror.selecting && !mirror.burgerActive);
+    CHECK(!mirror.cars[1].bottles && !mirror.cars[1].boostTicks && !mirror.cars[1].charge);
+    ++host.in.pad.aCount;
     CHECK(l.runUntil(1000,[&]{return bothOnGrid() && client.s.countdownSec()>4.f;}));
+    CHECK(mirror.track==hwy::Track::CopperMill);
 }
 
 static void testSpringRingOverNetwork() {

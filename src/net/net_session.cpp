@@ -532,14 +532,16 @@ uint32_t Session::updateHost(uint32_t now, float dt, const LocalInput& in) {
         const PadInput pads[2] = {in.pad, remotePad_};
         switch (stage_) {
             case Stage::Ready:
-                game_->prime(pads);
                 if (heard_ && in.ready && remoteReady_) {
                     readyMs_ += dt * 1000.0f;
-                    if (readyMs_ >= kReadyMs) {
+                    if (game_->prepareStart(pads) && readyMs_ >= kReadyMs) {
                         stage_ = Stage::Countdown;
                         cd_ = kCountdownSec + game_->gridPreviewSeconds();
                     }
-                } else readyMs_ = 0.0f;
+                } else {
+                    readyMs_ = 0.0f;
+                    if (heard_) game_->prime(pads);
+                }
                 break;
             case Stage::Countdown:
                 game_->prime(pads);
@@ -561,8 +563,10 @@ uint32_t Session::updateHost(uint32_t now, float dt, const LocalInput& in) {
                     oppAgain_ = remoteAgain_;
                     if (myAgain_ && oppAgain_) {
                         newMatch(now);
-                        stage_ = Stage::Countdown;
-                        cd_ = kCountdownSec + game_->gridPreviewSeconds();
+                        if (game_->prepareStart(pads)) {
+                            stage_ = Stage::Countdown;
+                            cd_ = kCountdownSec + game_->gridPreviewSeconds();
+                        } else stage_ = Stage::Ready;
                     }
                 }
                 break;
