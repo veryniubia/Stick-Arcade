@@ -39,11 +39,11 @@ struct Wave {WAVEHDR header{};std::vector<uint8_t> bytes;};
 HWAVEOUT audio[3]{};
 std::vector<std::unique_ptr<Wave>> waves[3];
 void cleanAudio(){for(int c=0;c<3;++c)for(auto it=waves[c].begin();it!=waves[c].end();){if((*it)->header.dwFlags&WHDR_DONE){waveOutUnprepareHeader(audio[c],&(*it)->header,sizeof(WAVEHDR));it=waves[c].erase(it);}else ++it;}}
-void playWave(const uint8_t* data,unsigned n,unsigned rate,unsigned volume,int channel){
+void playWave(const uint8_t* data,unsigned n,unsigned rate,unsigned volume,int channel,bool interrupt=true){
     if(sim::headless||!volume||!n)return;channel=std::clamp(channel,0,2);cleanAudio();
     if(!audio[channel]){WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=1;fmt.nSamplesPerSec=22050;fmt.wBitsPerSample=8;fmt.nBlockAlign=1;fmt.nAvgBytesPerSec=22050;if(waveOutOpen(&audio[channel],WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR){audio[channel]=nullptr;return;}}
-    // Bounded buffers; a new sample on the same channel interrupts its predecessor.
-    waveOutReset(audio[channel]);cleanAudio();
+    if(interrupt){waveOutReset(audio[channel]);cleanAudio();}
+    if(waves[channel].size()>=2)return;
     auto w=std::make_unique<Wave>();size_t count=uint64_t(n)*22050/std::max(1u,rate);w->bytes.resize(count);
     for(size_t i=0;i<count;++i)w->bytes[i]=uint8_t(128+(int(data[std::min<size_t>(n-1,i*rate/22050)])-128)*int(volume)/255);
     w->header.lpData=reinterpret_cast<char*>(w->bytes.data());w->header.dwBufferLength=DWORD(count);
@@ -140,7 +140,8 @@ void action(const Action& a){float v=a.key=="shot"?0:std::stof(a.value);auto& c=
 namespace sim {
 void present(){if(window){RECT area=viewport();InvalidateRect(window,&area,FALSE);}}
 void audioTone(unsigned hz,unsigned ms,unsigned volume){if(headless||!hz)return;unsigned n=22050*ms/1000;std::vector<uint8_t> pcm(n);for(unsigned i=0;i<n;++i)pcm[i]=uint8_t(128+48*std::sin(i*6.283185307*hz/22050));playWave(pcm.data(),n,22050,volume,0);}
-void audioSample(const uint8_t* p,unsigned n,unsigned rate,unsigned volume,int ch){playWave(p,n,rate,volume,ch);}
+unsigned audioDepth(int ch){cleanAudio();return headless ? 2u : unsigned(waves[ch].size());}
+void audioSample(const uint8_t* p,unsigned n,unsigned rate,unsigned volume,int ch,bool interrupt){playWave(p,n,rate,volume,ch,interrupt);}
 void audioStop(){for(auto h:audio)if(h)waveOutReset(h);cleanAudio();}
 }
 int main(int argc,char** argv){try{

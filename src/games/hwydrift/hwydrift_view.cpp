@@ -1,7 +1,6 @@
 #include "games/hwydrift/hwydrift.h"
 #include "core/display.h"
 #include "core/platform.h"
-#include "core/sound.h"
 #include "ui/gfx.h"
 #include <algorithm>
 #include <cmath>
@@ -355,7 +354,7 @@ void Race::draw(int local,const arcade::DrawCtx& ctx) {
     cameraPos_=cameraPos_+(me.pos-cameraPos_)*(1-std::exp(-elapsed*18));
     const float speed=std::sqrt(me.vel.dot(me.vel));
     // Faster travel pulls the view back and sends the kart lower, so corners are seen sooner.
-    const float pace=std::min(1.f,speed/88.f);
+    const float pace=std::min(1.3f,speed/88.f);
     cameraZoom_+=(1.8f-.4f*pace-cameraZoom_)*(1-std::exp(-elapsed*2.5f));
     // The view follows the line of travel, but part of the body's yaw shows through so a slide stays readable.
     // Unwrap before easing across +/-pi.
@@ -470,15 +469,6 @@ void Race::draw(int local,const arcade::DrawCtx& ctx) {
     }
 }
 
-void Race::sfx(uint32_t events) {
-    events=(events>>(4*localPlayer_))&15;
-    static const sound::Note lap[]={{650,45},{980,70}}, slide[]={{230,20},{180,20}};
-    static const sound::Note hit[]={{95,65}}, finish[]={{660,70},{880,70},{1320,135}};
-    if (events&Finished) sound::play(finish,3,4);
-    else if (events&Hit) sound::play(hit,1,3);
-    else if (events&Lap) sound::play(lap,2,2);
-    else if (events&Slide) sound::play(slide,2,1);
-}
 void drawCard(int x,int y,int w,int h,uint32_t ms) { showcase(x,y,w,h,ms,false); }
 void drawLobby(uint32_t ms) {
     showcase(0,0,240,135,ms,true);

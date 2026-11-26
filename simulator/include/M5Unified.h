@@ -117,7 +117,8 @@ struct SimSpeaker {
     void setVolume(unsigned v){volume=v;} void stop(){sim::audioStop();}
     void tone(unsigned hz,unsigned ms,int,bool){sim::audioTone(hz,ms,volume);}
     void setChannelVolume(int ch,unsigned v){if(ch>=0&&ch<3)channelVolume[ch]=v;}
-    void playRaw(const uint8_t* p,unsigned n,unsigned rate,bool,int,int ch,bool){sim::audioSample(p,n,rate,volume*(ch<3?channelVolume[ch]:255)/255,ch);}
+    unsigned isPlaying(int ch) const { return sim::audioDepth(ch); }
+    void playRaw(const uint8_t* p,unsigned n,unsigned rate,bool,int,int ch,bool interrupt){sim::audioSample(p,n,rate,volume*(ch<3?channelVolume[ch]:255)/255,ch,interrupt);}
 };
 struct SimPower {
     int level=100, usbMv=5000;

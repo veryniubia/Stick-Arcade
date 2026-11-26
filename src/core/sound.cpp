@@ -59,6 +59,13 @@ void playSample(const uint8_t* pcm, unsigned length, unsigned rate, bool distant
     M5.Speaker.playRaw(pcm, length, rate, false, 1, channel, true);
 }
 
+bool hasPcmRoom() { return g_volume && M5.Speaker.isPlaying(1)<2; }
+
+void queuePcm(const uint8_t* pcm, unsigned length, unsigned rate) {
+    M5.Speaker.setChannelVolume(1, 220);
+    M5.Speaker.playRaw(pcm, length, rate, false, 1, 1, false);
+}
+
 void playUi(Ui sfx) {
     switch (sfx) {
         case Ui::Move: { static const Note n[] = {{1200, 20}}; play(n, 1, 1); break; }

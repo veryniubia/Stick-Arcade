@@ -1,12 +1,27 @@
 #include "games/hwydrift/hwydrift.h"
+#include "core/sound.h"
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <vector>
 
 void hwy::Race::draw(int,const arcade::DrawCtx&) {}
-void hwy::Race::sfx(uint32_t) {}
+namespace {
+std::vector<uint8_t> pcm;
+bool room;
+}
+namespace sound {
+void play(const Note*,int,uint8_t,uint16_t) {}
+bool hasPcmRoom() { return room; }
+void queuePcm(const uint8_t* block,unsigned length,unsigned rate) {
+    assert(room && rate==12000);
+    pcm.assign(block,block+length);
+    room=false;
+}
+}
 using namespace hwy;
 constexpr float dt=1.f/60;
 constexpr float pi=3.14159265f;
@@ -100,6 +115,100 @@ static void checkDriftExit() {
 }
 
 static float magnitude(Vec v) { return std::sqrt(v.dot(v)); }
+
+static void checkCornerSpeed() {
+    for (float tilt : {0.f,10.f,16.f,22.f}) {
+        float speed[2],direction[2];
+        for (int drift=0;drift<2;++drift) {
+            Race race;
+            startRace(race,arcade::Mode::Solo);
+            race.introTicks=0;
+            auto& k=race.cars[0];
+            k.vel={kEngineAcceleration/kPoweredDrag,0};
+            const Vec clear=race.circuit().nodes[0].center+Vec{50,0};
+            PadInput pads[2]={};
+            pads[0].aim=tilt;
+            pads[0].a=true;
+            pads[0].b=drift;
+            for (int n=0;n<30;++n) {
+                k.pos=clear; // Isolate the turn from collisions, retaining the full velocity vector.
+                race.step(dt,pads);
+            }
+            speed[drift]=speedKmh(magnitude(k.vel));
+            direction[drift]=std::atan2(k.vel.y,k.vel.x);
+            assert(!k.impact && speed[drift]<=150.01f);
+            const float before=magnitude(k.vel);
+            pads[0].aim=0;
+            pads[0].b=false;
+            race.step(dt,pads);
+            assert(magnitude(k.vel)<=before+(kEngineAcceleration-kPoweredDrag*before)*dt+.03f);
+        }
+        if (tilt) {
+            assert(speed[0]-speed[1]>8 && direction[1]>direction[0]);
+            if (tilt==22) assert(speed[1]>100 && speed[1]<125);
+        } else assert(std::fabs(speed[0]-speed[1])<.01f);
+    }
+}
+
+static std::vector<uint8_t> capture(Race& race,unsigned events=0) {
+    pcm.clear();
+    room=true;
+    race.sfx(events);
+    return pcm;
+}
+
+static void checkDrivingSounds() {
+    Race host;
+    startRace(host,arcade::Mode::Host);
+    host.tick=1;
+    auto& k=host.cars[1];
+    k.throttle=true;
+    k.vel={80,0};
+    // Render the second player's actual decoded state through the client audio path.
+    auto listen=[&](unsigned event=0,int blocks=1) {
+        Race client;
+        client.begin(arcade::Mode::Client,0);
+        std::vector<uint8_t> result;
+        for (int i=0;i<blocks;++i) {
+            ++host.tick;
+            arcade::Writer packet;
+            host.encode(packet);
+            arcade::Reader reader(packet.buf,packet.n);
+            assert(client.decode(reader));
+            result=capture(client,i==0 ? event<<4 : 0);
+            assert(capture(client).empty());
+        }
+        return result;
+    };
+    const auto motor=listen();
+    assert(!motor.empty());
+    const auto peaks=std::minmax_element(motor.begin(),motor.end());
+    assert(*peaks.second-*peaks.first>45);
+    k.drift=true;
+    assert(listen()==motor); // Pressing B alone has no tyre noise.
+    k.slip=.4f;
+    const auto sliding=listen(0,8);
+    k.slip=0;
+    const auto cruising=listen(0,8);
+    assert(sliding!=cruising);
+    k.boostTicks=110;
+    const auto ignition=listen();
+    assert(ignition!=motor && listen(0,8)!=cruising);
+    k.boostTicks=0;
+    k.onRail=true;
+    assert(listen()!=motor);
+    k.onRail=false;
+    k.hitSpeed=12;
+    const auto tap=listen(Race::Hit);
+    k.hitSpeed=65;
+    const auto crash=listen(Race::Hit);
+    assert(tap!=motor && crash!=tap);
+    k.hitSurface=Surface::Tyre;
+    assert(listen(Race::Hit)!=crash);
+    k.finish=host.tick;
+    k.laps=host.circuit().laps;
+    assert(listen().empty());
+}
 
 static void checkSlideControl() {
     Race r;
@@ -329,6 +438,8 @@ static void checkNitro() {
 }
 
 int main() {
+    checkCornerSpeed();
+    checkDrivingSounds();
     checkBurgers();
     checkDriftCharge();
     checkNitro();

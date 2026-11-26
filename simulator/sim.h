@@ -16,7 +16,8 @@ inline bool headless=false;
 inline std::string outputDir;
 void present();
 void audioTone(unsigned hz, unsigned ms, unsigned volume);
-void audioSample(const uint8_t* data, unsigned n, unsigned rate, unsigned volume, int channel);
+unsigned audioDepth(int channel);
+void audioSample(const uint8_t* data, unsigned n, unsigned rate, unsigned volume, int channel, bool interrupt);
 void audioStop();
 void saveFrame(const std::string& path);
 }

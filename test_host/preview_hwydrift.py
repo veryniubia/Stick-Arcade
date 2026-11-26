@@ -20,7 +20,8 @@ def main():
     exe = out / ('preview.exe' if os.name == 'nt' else 'preview')
     includes = ['test_host/view_support', 'src', '.pio/libdeps/m5stack-sticks3/M5GFX/src']
     sources = ['test_host/hwydrift_preview.cpp', 'src/games/hwydrift/hwydrift.cpp',
-               'src/games/hwydrift/hwydrift_view.cpp', 'src/games/hwydrift/course.cpp', 'src/ui/feedback.cpp']
+               'src/games/hwydrift/hwydrift_view.cpp', 'src/games/hwydrift/hwydrift_audio.cpp',
+               'src/games/hwydrift/course.cpp', 'src/ui/feedback.cpp']
     installs = Path(os.environ.get('ProgramFiles', 'C:/Program Files')) / 'Microsoft Visual Studio'
     vcvars = next(installs.glob('*/*/VC/Auxiliary/Build/vcvars64.bat'), None) if os.name == 'nt' else None
     if vcvars or shutil.which('cl'):

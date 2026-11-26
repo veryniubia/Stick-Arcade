@@ -6,7 +6,7 @@
 namespace {
 arcade::IGame* create(void* mem, arcade::Arena&) { return new (mem) hwy::Race(); }
 }
-const arcade::GameInfo kHwyDriftInfo = {"hwydrift",7,7,sizeof(hwy::Race),0,create,2,true,false,false,true};
+const arcade::GameInfo kHwyDriftInfo = {"hwydrift",7,8,sizeof(hwy::Race),0,create,2,true,false,false,true};
 
 namespace hwy {
 namespace {
@@ -49,6 +49,7 @@ float scrape(Kart& car, const Road& road) {
         touched = true;
     }
     if (!touched) return 0;
+    car.onRail=true;
     car.vel = car.vel*(1.f-std::min(.28f,.004f+.006f*impact));
     if (impact>=8) {
         // A real hit swings the nose along the wall; light scrapes leave steering alone.
@@ -83,6 +84,8 @@ unsigned drive(Kart& car, const PadInput& pad, float dt) {
     const float wheel = std::copysign(travel*(.7f+.3f*travel),tilt);
     const float speed = magnitude(car.vel);
     const bool slide = pad.b;
+    car.throttle=pad.a;
+    car.onRail=false;
     const bool entering = slide && !car.drift;
     car.drift = slide;
     const float oldSlip=car.slip;
@@ -126,19 +129,17 @@ unsigned drive(Kart& car, const PadInput& pad, float dt) {
     const Vec side = car.vel-traction*forward;
     const bool boosting=car.boostTicks>0;
     const bool powered=pad.a || boosting;
-    const float drag = (powered ? kPoweredDrag : 1.65f)+.20f*std::fabs(car.slip);
+    // A sliding tyre scrubs off speed even under power. Grip returns as the axle straightens.
+    const float drag = (powered ? kPoweredDrag : 1.65f)+.48f*std::fabs(car.slip);
     const float damping = std::max(0.f,1.f-(13.f-7.2f*looseness)*dt);
     // Extra thrust carries a kart from 150 to about 190 km/h in two seconds.
     const float thrust=(powered ? kEngineAcceleration : 0.f)+(boosting ? 26.f : 0.f);
-    float along = forward+(thrust-drag*forward)*dt;
-    if (pad.a) {
-        // Tyres bleeding off sideways speed hand part of it back, and a clean exit from a deep slide pulls forward.
-        float recovered=.3f*magnitude(side)*(1.f-damping);
-        if (!slide) recovered+=100.f*std::max(0.f,std::fabs(car.slip)-.12f)*dt;
-        // Fade the tyre recovery above straight-line speed, leaving the red zone for nitro.
-        const float headroom=std::max(0.f,std::min(1.f,(165.f-speedKmh(speed))/15.f));
-        along+=recovered*headroom;
-    }
+    // The cornering force redirects part of the lateral motion. Its energy budget is
+    // limited to the sideways kinetic energy removed by this step, even on the exit.
+    const float redirected=.72f*std::fabs(forward)/std::max(1.f,speed);
+    const float roll=std::copysign(std::sqrt(forward*forward+
+        redirected*side.dot(side)*(1.f-damping*damping)),forward);
+    float along = roll+(thrust-drag*roll)*dt;
     if (!powered && std::fabs(along)<.4f) along=0;
     car.vel = traction*along+side*damping;
     car.pos = car.pos+car.vel*dt;
@@ -147,9 +148,11 @@ unsigned drive(Kart& car, const PadInput& pad, float dt) {
     return entering ? Race::Slide : 0;
 }
 
-void hit(Kart& car, float closing, unsigned& events) {
+void hit(Kart& car, float closing, Surface surface, unsigned& events) {
     if (closing<9 || car.impact) return;
     car.impact=14;
+    car.hitSpeed=uint8_t(std::min(127.f,closing));
+    car.hitSurface=surface;
     events |= Race::Hit;
 }
 
@@ -333,18 +336,18 @@ uint32_t Race::step(float dt, const PadInput pads[2]) {
             for (int i=0;i<count;++i) {
                 if (cars[i].finish) continue;
                 float closing=contact(cars[i],props[j],carRadius+propRadius(j),1,inverseMass(j));
-                hit(cars[i],closing,events[i]);
+                hit(cars[i],closing,j%2 ? Surface::Crate : Surface::Tyre,events[i]);
             }
             confine(props[j],propRadius(j),circuit().nearestRoad(props[j].pos));
         }
         if (!solo && !cars[0].finish && !cars[1].finish) {
             float closing=contact(cars[0],cars[1],2*carRadius,1,1);
-            for (int i=0;i<2;++i) hit(cars[i],closing,events[i]);
+            for (int i=0;i<2;++i) hit(cars[i],closing,Surface::Kart,events[i]);
         }
         for (int i=0;i<count;++i) {
             if (cars[i].finish) continue;
             const Road road=circuit().nearestRoad(cars[i].pos);
-            hit(cars[i],scrape(cars[i],road),events[i]);
+            hit(cars[i],scrape(cars[i],road),Surface::Rail,events[i]);
             if (pass==1) events[i] |= score(cars[i],road,tick,circuit());
         }
     }
@@ -365,7 +368,8 @@ void Race::encode(arcade::Writer& w) const {
         w.i16(arcade::q16(k.slip,1000));
         w.u16(static_cast<uint16_t>(std::lround(k.section*100)));
         w.i16(k.laps);
-        w.u8(static_cast<unsigned>(k.drift) | (static_cast<unsigned>(k.wrongWay)<<1));
+        w.u8(unsigned(k.drift) | (k.wrongWay<<1) | (k.throttle<<2) | (k.onRail<<3) | (unsigned(k.hitSurface)<<4));
+        w.u8(k.hitSpeed);
         w.u8(k.impact);
         w.u32(k.finish);
         w.u8(k.bottles);
@@ -405,6 +409,10 @@ bool Race::decode(arcade::Reader& r) {
         const unsigned flags=r.u8();
         k.drift=flags&1;
         k.wrongWay=flags&2;
+        k.throttle=flags&4;
+        k.onRail=flags&8;
+        k.hitSurface=Surface((flags>>4)&3);
+        k.hitSpeed=r.u8();
         k.impact=r.u8();
         k.finish=r.u32();
         k.bottles=r.u8();
@@ -412,7 +420,7 @@ bool Race::decode(arcade::Reader& r) {
         k.charge=r.u16()/65536.f;
         if (k.bottles>kMaxBottles || k.boostTicks>kBoostTicks || (k.finish && k.boostTicks)) return false;
         if (std::fabs(k.heading)>3.143f || std::fabs(k.slip)>.671f || k.section>circuit.sections || k.laps>circuit.laps ||
-            flags>3 || k.impact>14 || k.finish>next.tick || bool(k.finish)!=(k.laps==circuit.laps)) return false;
+            flags>63 || k.hitSpeed>127 || k.impact>14 || k.finish>next.tick || bool(k.finish)!=(k.laps==circuit.laps)) return false;
     }
     for (Body& b:next.props) if (!readBody(r,b,circuit)) return false;
     const unsigned active=r.u8();

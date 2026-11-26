@@ -11,12 +11,16 @@ constexpr uint8_t kMaxBottles = 2, kBoostTicks = 120;
 inline float speedKmh(float speed) { return speed * (150.f*kPoweredDrag/kEngineAcceleration); }
 constexpr float kKartScale = 1.25f; // Drawn body size and collision shape share this scale.
 struct Body { Vec pos, vel; };
+enum class Surface : uint8_t { Rail, Tyre, Crate, Kart };
 struct Kart : Body {
     float heading = 0;
     float slip = 0; // chassis yaw relative to the direction of rear-axle traction, radians
     float section = 0;
     int16_t laps = 0;
     bool drift = false, wrongWay = false;
+    bool throttle = false, onRail = false;
+    Surface hitSurface = Surface::Rail;
+    uint8_t hitSpeed = 0;
     uint8_t impact = 0;
     uint8_t bottles = 0, boostTicks = 0;
     float charge = 0; // Fraction of the next drift-earned bottle.
@@ -56,6 +60,15 @@ private:
     void collectBurger();
     void checkBoostInput(int player, const PadInput& pad);
     int localPlayer_ = 0;
+    // Local speaker state survives client snapshots and is reset at the starting grid.
+    struct MotorAudio {
+        uint32_t tick = 0, noise = 1;
+        uint8_t lastBoost = 0;
+        float motorPhase = 0, tyrePhase = 0, hitPhase = 0, rpmHz = 60;
+        float tyre = 0, exhaust = 0, ignition = 0, impact = 0, rumble = 0;
+        Surface surface = Surface::Rail;
+        void render(uint8_t* out, unsigned count, const Kart& car, float speed);
+    } audio_;
     Vec cameraPos_;
     float cameraAngle_ = 0, cameraZoom_ = 1.8f;
     uint32_t cameraMs_ = 0;
