@@ -53,7 +53,7 @@ def check_wheel():
             for _ in range(8):
                 crc = ((crc << 1) ^ (7 if crc & 128 else 0)) & 255
         (out / 'settings-1.bin').write_bytes(data + bytes([crc]))
-        actions = menu(5)
+        actions = menu(4)
         tap(actions, 100, 'a')
         tap(actions, 120, 'a')  # Confirm Copper Mill with the lobby B still held.
         actions += [(115, 'b', 1), (122, 'pitch', pitch), (135, 'shot', 'overview.ppm'),
@@ -98,60 +98,22 @@ def check_wheel():
     print('PASS HwyDrift wheel: level, saved aim trim, neutral band, left and right')
 
 
-def check_springring():
-    def replay(name, angle):
-        actions = menu(4) + [(0, 'connected', 0)]
-        tap(actions, 100, 'a')
-        tap(actions, 115, 'b')
-        actions += [(165, 'shot', 'ready.ppm'), (170, 'tilt', angle),
-                    (192, 'shot', 'reach.ppm'), (200, 'a', 1),
-                    (207, 'shot', 'launch.ppm'), (215, 'shot', 'air.ppm'),
-                    (218, 'a', 0), (240, 'shot', 'score.ppm'),
-                    (250, 'shot', 'hold.ppm'), (300, 'shot', 'reset.ppm')]
-        out, rows, events = run('springring-' + name, actions, 301)
-        assert any(e['event'] == 'lobby' and e['value'] == '8' for e in events)
-        assert rows[208]['a'] == '1' and rows[220]['a'] == '0'
-        return {f.stem: Image.open(f).convert('RGB') for f in out.glob('*.ppm')}
-
-    flat = replay('level', 0)
-    right = replay('right', 12)
-    left = replay('left', -12)
-    def boot_x(frame):
-        # The cream boot sole is the lowest bright row beneath the blue hip.
-        sole_color = flat['ready'].getpixel((103, 110))
-        soles = [(x, y) for y in range(92, 111) for x in range(84, 117)
-                 if frame.getpixel((x, y)) == sole_color and not (107 <= x <= 133 and y == 107)]
-        lowest = max(y for x, y in soles)
-        xs = [x for x, y in soles if y == lowest]
-        return sum(xs) / len(xs)
-    assert boot_x(left['reach']) < boot_x(flat['reach']) < boot_x(right['reach'])
-    board = (120, 107)
-    assert right['launch'].getpixel(board) != flat['launch'].getpixel(board)
-    assert flat['ready'].crop((50, 25, 190, 110)) != flat['air'].crop((50, 25, 190, 110))
-    assert flat['score'] == flat['hold'], 'impact pause must retain the scoring pose'
-    assert flat['ready'].crop((0, 21, 240, 135)) == flat['reset'].crop((0, 21, 240, 135))
-    assert flat['ready'].crop((50, 5, 86, 16)) != flat['reset'].crop((50, 5, 86, 16))
-    print('PASS Spring Ring: level A, left/right boot placement, board flash, flight, score, pause and reset')
-
-
-
 def main():
     if '--no-build' not in sys.argv:
         subprocess.run([sys.executable, str(ROOT / 'simulator/run.py'), '--build-only'], check=True)
     OUT.mkdir(parents=True, exist_ok=True)
     check_wheel()
-    check_springring()
     images = []
-    for index, name in enumerate(['throwhalla', 'big-bump', 'moonduel', 'springring', 'hwydrift', 'middiff']):
+    for index, name in enumerate(['throwhalla', 'big-bump', 'moonduel', 'hwydrift', 'middiff']):
         actions = menu(index + 1)
         tap(actions, 100, 'a')  # Enter from the real launcher.
         tap(actions, 115, 'b')  # Solo.
-        if index == 5:
+        if name == 'middiff':
             tap(actions, 195, 'b')  # First B calibrates in lobby; after sampling, B starts solo.
             actions += [(205, 'joyX', 100), (205, 'joyY', 100), (215, 'stick', 1),
                         (218, 'stick', 0), (240, 'joyX', 0), (240, 'joyY', 0),
                         (205, 'yaw', 15), (230, 'yaw', 0), (235, 'pitch', -15)]
-        elif index == 4:
+        elif name == 'hwydrift':
             actions += [(0, 'connected', 0), (195, 'tilt', -20), (231, 'tilt', 0)]
         else:
             actions += [(170, 'tilt', 25), (220, 'tilt', -20), (250, 'tilt', 0)]
@@ -167,15 +129,15 @@ def main():
         assert any(e['event'] == 'radio' and e['value'] == '1' for e in events), (name, events)
         assert rows[215]['a'] == '1' and rows[231]['a'] == '0', name
         assert rows[215]['aCount'] == rows[225]['aCount'], 'Held key must not repeat presses'
-        if index in (1,4):
+        if name in ('big-bump','hwydrift'):
             assert (rows[200]['width'], rows[200]['height']) == ('135', '240')
-        if index == 5:
+        if name == 'middiff':
             assert int(rows[210]['joyX']) > 90 and int(rows[210]['joyY']) > 90
             assert int(rows[220]['stickCount']) > 0
             assert abs(float(rows[220]['yaw']) - 35) < .1, rows[220]
             assert abs(float(rows[231]['yaw'])) < .1, rows[231]
             assert float(rows[260]['pitch']) > 5, rows[260]
-        elif index == 4:
+        elif name == 'hwydrift':
             assert float(rows[215]['wheelTilt']) < -17 and int(rows[215]['joyX']) == 0
             assert any(e['event'] == 'lobby' and e['value'] == '7' for e in events)
         else:
@@ -194,7 +156,7 @@ def main():
 
     # A virtual device pose is an angle, not a turn command. Hold each pose
     # long enough to expose continued rotation; test return after both stops.
-    actions = menu(6)
+    actions = menu(5)
     tap(actions, 100, 'a')
     tap(actions, 115, 'b')
     tap(actions, 195, 'b')
@@ -210,7 +172,7 @@ def main():
     print('PASS MidDiff pose: hold left/right, return to centre, recover from both stops')
 
     # Settings changes persist separately for each virtual device.
-    actions = menu(7)
+    actions = menu(6)
     tap(actions, 116, 'a')
     tap(actions, 126, 'a')
     actions += [(130, 'shot', 'settings.ppm')]
@@ -218,16 +180,16 @@ def main():
     saved = out / 'settings-1.bin'
     assert saved.exists()
     before = saved.read_bytes()
-    run('settings', menu(7) + [(124, 'shot', 'launcher.ppm')], 130)
+    run('settings', menu(6) + [(124, 'shot', 'launcher.ppm')], 130)
     assert saved.read_bytes() == before
     images.append(('settings', Image.open(out / 'settings.ppm').copy()))
     # Missing joystick must prevent starting MidDiff.
-    actions = menu(6) + [(0, 'connected', 0)]
+    actions = menu(5) + [(0, 'connected', 0)]
     tap(actions, 100, 'a')
     _, _, events = run('no-joystick', actions, 150)
     assert not any(e['event'] == 'lobby' for e in events), events
     print('PASS settings persistence and missing joystick gate')
-    actions = menu(5) + [(0, 'connected', 0)]
+    actions = menu(4) + [(0, 'connected', 0)]
     tap(actions, 110, 'a')
     tap(actions, 125, 'b')
     _, _, events = run('hwydrift-no-joystick', actions, 155)
@@ -239,14 +201,13 @@ def main():
     tap(actions, 104, 'b')  # B arrives before the joystick probe finishes.
     _, _, events = run('random-solo', actions, 200)
     assert any(e['event'] == 'solo' for e in events), events
-    assert {e['value'] for e in events if e['event'] == 'lobby'} & {'1', '4', '5', '7', '8'}, events
+    assert {e['value'] for e in events if e['event'] == 'lobby'} & {'1', '4', '5', '7'}, events
     print('PASS RANDOM solo without joystick')
 
     check_link('link', 3, images)
     check_link('random-link', 0, images)
     check_link('random-middiff', 0, None, both_sticks=True)
-    check_link('springring-link', 4, None)
-    check_link('hwydrift-link', 5, None)
+    check_link('hwydrift-link', 4, None)
     subprocess.run([str(EXE), '--frames', '20', '--output', str(OUT / 'window')], check=True, timeout=15)
     print('PASS Windows window/control creation, painting and clean exit')
     sheet = Image.new('RGB', (3 * 500, ((len(images) + 2) // 3) * 520), '#141827')
@@ -285,8 +246,8 @@ def check_link(name, index, images, both_sticks=False):
         actions += [(600, 'shot', 'online.ppm')]
         script = out / 'input.txt'
         script.write_text(''.join(f'{f} {k} {v}\n' for f, k, v in sorted(actions)))
-        # With six eligible games this seed selects MidDiff for the calibration check.
-        seed = 121 if device == 1 else (125 if both_sticks else 128)
+        # With five eligible games this seed selects MidDiff for the calibration check.
+        seed = 121 if device == 1 else (155 if both_sticks else 132)
         procs.append(subprocess.Popen([str(EXE), '--headless', '--realtime', '--seed', str(seed), '--frames', '620',
                                       '--device', str(device), '--script', str(script), '--output', str(out)]))
     try:
@@ -309,7 +270,7 @@ def check_link(name, index, images, both_sticks=False):
         if images is not None:
             images.append((f'{name} device {device}', Image.open(out / 'online.ppm').copy()))
     assert roles == {'1', '2'}, roles
-    expected = {'8'} if index == 4 else {'7'} if index == 5 else {'6'} if both_sticks else {'1', '4', '5', '7', '8'}
+    expected = {'7'} if index == 4 else {'6'} if both_sticks else {'1', '4', '5', '7'}
     assert len(games) == 1 and games <= expected, games
     if name == 'hwydrift-link':
         views = [Image.open(OUT / f'{name}-{device}' / 'race.ppm') for device in (1, 2)]

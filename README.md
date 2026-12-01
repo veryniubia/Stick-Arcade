@@ -7,9 +7,8 @@
 ## Games
 
 - **Throwhalla** — aim by tilting the device, charge and throw weapons across a lava arena, and use powerups.
-- **Big Bump** — a portrait sumo game where players steer inflatable fighters, use bursts, and collect items.
+- **BigBump** — a portrait sumo game where players steer inflatable fighters, use bursts, and collect items.
 - **MoonDuel** — pixel-art samurai versus gunslinger on a moonlit bridge. Tilt to move and turn, tap/hold B for a short/high jump, and press A to attack. The grounded crescent slash reflects bullets, and the gun can fire while moving or airborne. In versus, first to five wins and weapons and outfits swap on rematch. In solo practice, you start with a random weapon and can keep scoring against an opponent that receives neutral input. See [rules and tuning](docs/samuraiduel.zh-CN.md) (Chinese).
-- **Spring Ring** (SPRINGRING) — lock arms in a landscape wrestling ring. Hold A to extend your leg and release to tuck. Tilt towards either screen edge to place your boot, or play level with A alone. Catch the gold springboard to roll out of a fall. A head hitting the mat or board gives the opponent a point. A double head impact resets the round without a point. First to three wins, including practice against a neutral opponent.
 - **MidDiff** (needs the joystick) — a first-person T vs CT sniper duel in a desert old town. Move with the joystick, press it to hop (uses stamina), turn the device to look (30° to either side turns the view 70°, with limited up/down), A fires an instant shot, tap B for the 2× scope and hold B to repeat the opening gyro calibration. A timed lift gate in the mid wall opens and closes at random, deaths respawn after 1.5 s at a random spot, and first to five points wins; solo is endless target practice. See [rules and tuning](docs/middiff.zh-CN.md) (Chinese).
 
 - **HwyDrift** — race in portrait on Copper Mill (three laps) or Low Tide Light (two longer laps). After entering solo or pairing, press B to browse. The first driver to press A selects their course for the race. See the full course, then zoom onto the grid for the 3–2–1 countdown. The camera follows your direction of travel. Hold A to accelerate and release to slow down. Tilt to steer and hold B at any speed to drift, including before the start. Release B and unwind the steering to catch the slide, or hold B and counter-steer lightly to trim it. Full opposite lock flicks the tail across. Tyre scrub costs speed as the slide deepens. Straighten the kart and stay on the throttle to regain speed. The camera pulls back as you speed up. Walls slow you down and swing the nose along them. The speedometer reads up to 200 km/h. Normal straight-line speed settles near 150 km/h. Earn nitro by drifting at speed or by collecting the one burger placed randomly on the course each race. Store up to two bottles and double-tap A for a two-second boost. Tight turns take less room at low speed. Push loose tyres and crates aside or take a clean line. You can turn around and drive the circuit backwards. Race the clock solo or make contact with a rival in linked play.
@@ -42,7 +41,7 @@ Connect the StickS3 and upload (replace `COM9` with its current port):
 .\.venv\Scripts\pio.exe run -e m5stack-sticks3 -t upload --upload-port COM9
 ```
 
-The first build downloads the ESP32 toolchain, Arduino framework, and M5Unified. If upload cannot connect, put the StickS3 into its USB bootloader using its side reset button, then retry. You can also build one game at a time with `dev-throwhalla`, `dev-bumperduel`, `dev-samuraiduel`, `dev-middiff`, `dev-hwydrift`, or `dev-springring`.
+The first build downloads the ESP32 toolchain, Arduino framework, and M5Unified. If upload cannot connect, put the StickS3 into its USB bootloader using its side reset button, then retry. You can also build one game at a time with `dev-throwhalla`, `dev-bumperduel`, `dev-samuraiduel`, `dev-middiff`, or `dev-hwydrift`.
 
 ## Project structure
 

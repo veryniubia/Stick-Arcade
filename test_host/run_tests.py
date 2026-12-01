@@ -17,7 +17,6 @@ TESTS = {
     'bumperduel_test': ['src/games/bumperduel/bumperduel.cpp'],
     'samuraiduel_test': ['src/games/samuraiduel/samuraiduel.cpp'],
     'middiff_test': ['src/games/middiff/middiff.cpp'],
-    'springring_test': ['src/games/springring/springring.cpp'],
     'hwydrift_test': ['src/games/hwydrift/hwydrift.cpp', 'src/games/hwydrift/course.cpp',
                       'src/games/hwydrift/hwydrift_audio.cpp'],
     'input_test': [],
@@ -26,7 +25,7 @@ TESTS = {
                  'src/games/throwhalla/throwhalla.cpp', 'src/games/throwhalla/game.cpp',
                  'src/games/bumperduel/bumperduel.cpp',
                  'src/games/samuraiduel/samuraiduel.cpp',
-                 'src/games/middiff/middiff.cpp', 'src/games/springring/springring.cpp',
+                 'src/games/middiff/middiff.cpp',
                  'src/games/hwydrift/hwydrift.cpp', 'src/games/hwydrift/course.cpp'],
 }
 

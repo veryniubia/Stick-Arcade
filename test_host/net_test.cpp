@@ -19,7 +19,6 @@
 #include "games/samuraiduel/samuraiduel.h"
 #include "games/middiff/middiff.h"
 #include "games/hwydrift/hwydrift.h"
-#include "games/springring/springring.h"
 
 // The tests never draw: the view half of the games is not linked.
 void ThrowhallaGame::draw(int, const arcade::DrawCtx&) {}
@@ -33,9 +32,6 @@ void MidDiffGame::draw(int, const arcade::DrawCtx&) {}
 void MidDiffGame::sfx(uint32_t) {}
 void hwy::Race::draw(int, const arcade::DrawCtx&) {}
 void hwy::Race::sfx(uint32_t) {}
-
-void springring::Match::draw(int, const arcade::DrawCtx&) {}
-void springring::Match::sfx(uint32_t) {}
 
 static int failures = 0;
 
@@ -995,46 +991,7 @@ static void testHwyDriftOverNetwork() {
     CHECK(mirror.track==hwy::Track::CopperMill);
 }
 
-static void testSpringRingOverNetwork() {
-    using springring::Match;
-    Link link;
-    link.loss = .2f; link.latency = 15; link.jitter = 20;
-    auto& client = link.add(kClient, 0, &kSpringRingInfo);
-    auto& host = link.add(kHost, 0, &kSpringRingInfo);
-    CHECK(link.runUntil(30000, [&]{ return bothPlaying(link); }));
-    auto& game = static_cast<Match&>(*host.gi.game);
-    auto& view = static_cast<Match&>(*client.gi.game);
-    client.in.pad.aim = -20;
-    CHECK(link.runUntil(2000, [&]{ return view.pair.legs[1].reach < -8; }));
-    client.in.pad.a = true;
-    CHECK(link.runUntil(1500, [&]{ return view.pair.legs[1].length > .4f; }));
-    CHECK(game.pair.legs[0].length == 0 && (host.events & Match::Spring));
-    client.in.pad.a = false;
-    client.in.pad.aim = 0;
-    // Force the final fall and let the real step, pause and snapshots finish it.
-    game.begin(arcade::Mode::Host, 0);
-    game.score[0] = 2;
-    game.pair.angle = 2; game.pair.x = 170; game.pair.y = 96;
-    CHECK(link.runUntil(2500, [&]{ return view.phase() == arcade::MatchPhase::MatchEnd; }));
-    CHECK(view.score[0] == 3 && view.hitMask == 2 && link.maxLen <= 250);
-    arcade::Writer a,b;
-    game.encode(a); view.encode(b);
-    CHECK(a.n == b.n && !memcmp(a.buf,b.buf,a.n));
-    host.in.again = true; link.run(300);
-    CHECK(game.phase() == arcade::MatchPhase::MatchEnd);
-    client.in.again = true;
-    CHECK(link.runUntil(6000, [&]{ return game.score[0] == 0 && view.score[0] == 0; }));
-    CHECK(link.runUntil(10000, [&]{ return bothPlaying(link); }));
-    link.cut = true; link.run(1200);
-    CHECK(host.s.status() == Status::LinkLost && client.s.status() == Status::LinkLost);
-    link.cut = false;
-    CHECK(link.runUntil(3000, [&]{ return bothPlaying(link); }));
-    client.s.leave();
-    CHECK(link.runUntil(1500, [&]{ return host.s.status() == Status::PeerLeft; }));
-}
-
 int main() {
-    testSpringRingOverNetwork();
     testHwyDriftOverNetwork();
     testRandomPairing(false);
     testRandomPairing(true);

@@ -120,7 +120,7 @@ def main():
         # Verify the remaining second game is reachable after removing Paddle.
         parse_states = False
         send('z'); wait_play(); shots('big_bump')
-        check('Big Bump remains reachable and pairs as game two', True)
+        check('BigBump remains reachable and pairs as game two', True)
         send('m'); drain(.2); shots('launcher')
         parse_states = True
         send('v'); wait_play(); snapshot('final_normal_game'); shots('final_normal_game')

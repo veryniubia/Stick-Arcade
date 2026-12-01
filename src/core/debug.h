@@ -10,7 +10,7 @@
 // Keys: v = open the first game (online lobby), g = open it and go solo, o = press B, a = press A, x = shake twice,
 // m = back to the launcher, f = charge A for 0.45 s, j = press B, u/b/n = force aim up/backward/off, s = screenshot,
 // l/k/L = drop 20% / 0% / 100% of received packets, 1-4 and i = game specific (Throwhalla: pick/next item).
-// z/Z = Big Bump lobby/solo, e/q = hold/release A for continuous driving tests (65 s safety limit).
+// z/Z = BigBump lobby/solo, e/q = hold/release A for continuous driving tests (65 s safety limit).
 // Throwhalla: 5-8 = burger/split/lightning/ice contact, 9 = stacked contact, 0 = icons, S = split bomb scoring.
 namespace debug {
 
