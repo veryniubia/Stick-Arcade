@@ -1,4 +1,5 @@
 """Package the four PlatformIO flash segments, leaving the NVS sectors untouched."""
+import argparse
 import hashlib
 import os
 from pathlib import Path
@@ -15,8 +16,11 @@ SEGMENTS = [(0,BUILD/"bootloader.bin"), (0x8000,BUILD/"partitions.bin"),
 
 
 def main():
-    OUT.mkdir(exist_ok=True,parents=True)
-    final = OUT/"stick-arcade-sticks3.zip"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", type=Path, default=OUT)
+    args = parser.parse_args()
+    args.output_dir.mkdir(exist_ok=True, parents=True)
+    final = args.output_dir/"stick-arcade-sticks3.zip"
     temp = final.with_suffix(".tmp")
     with zipfile.ZipFile(temp,"w",zipfile.ZIP_DEFLATED) as z:
         hashes = []
@@ -28,10 +32,11 @@ def main():
             hashes.append(f"{hashlib.sha256(data).hexdigest()}  {path.name}")
         z.writestr("sha256.txt","\n".join(hashes)+"\n")
         z.writestr("flash_args.txt","\n".join(f"0x{offset:x} {p.name}" for offset,p in SEGMENTS)+"\n")
+        z.write(ROOT/"LICENSE", "LICENSE")
         z.writestr("README.txt",
                    "Stick Arcade - ESP32-S3 StickS3, 8 MB. Extract all four .bin files.\n"
                    "Run from this directory with esptool 4.9 (replace COM9 with your StickS3 port):\n"
-                   "python -m esptool --chip esp32s3 --port COM9 write_flash @flash_args.txt\n"
+                   "python -m esptool --chip esp32s3 --port COM9 write_flash \"@flash_args.txt\"\n"
                    "Use the four addresses in flash_args.txt. NVS is at 0x9000..0xdfff.\n")
     temp.replace(final)
     print(final)

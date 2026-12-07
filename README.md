@@ -1,70 +1,111 @@
 # Stick Arcade
 
-**Stick Arcade** is a collection of pixel-art mini-games for the M5Stack StickS3. Games share one firmware, launcher, settings system, and an ESP-NOW link for two-device play. No Wi-Fi router or internet connection is required during play.
+**一份固件，六款像素游戏。两台 StickS3，当面对战。**
 
-[简体中文](README.zh-CN.md) · [Architecture](docs/architecture.md) · [Add a game](docs/adding-a-game.md)
+![Stick Arcade 游戏启动首页，像素街机屏幕显示 PRESS ANY KEY](assets/screenshots/cover.png)
 
-## Games
+Stick Arcade 是为 **M5Stack StickS3** 制作的开源体感游戏合集。双人对战时，两位玩家各用一台 StickS3，通过 **ESP‑NOW** 无线直连，无需路由器或互联网。六款游戏都支持在一台设备上单人练习。
 
-- **Throwhalla** — aim by tilting the device, charge and throw weapons across a lava arena, and use powerups.
-- **BigBump** — a portrait sumo game where players steer inflatable fighters, use bursts, and collect items.
-- **MoonDuel** — pixel-art samurai versus gunslinger on a moonlit bridge. Tilt to move and turn, tap/hold B for a short/high jump, and press A to attack. The grounded crescent slash reflects bullets, and the gun can fire while moving or airborne. In versus, first to five wins and weapons and outfits swap on rematch. In solo practice, you start with a random weapon and can keep scoring against an opponent that receives neutral input. See [rules and tuning](docs/samuraiduel.zh-CN.md) (Chinese).
-- **MidDiff** (needs the joystick) — a first-person T vs CT sniper duel in a desert old town. Move with the joystick, press it to hop (uses stamina), turn the device to look (30° to either side turns the view 70°, with limited up/down), A fires an instant shot, tap B for the 2× scope and hold B to repeat the opening gyro calibration. A timed lift gate in the mid wall opens and closes at random, deaths respawn after 1.5 s at a random spot, and first to five points wins; solo is endless target practice. See [rules and tuning](docs/middiff.zh-CN.md) (Chinese).
+[看六款游戏](#六款游戏) · [开始玩](#开始玩) · [English](#english)
 
-- **HwyDrift** — race in portrait on Copper Mill (three laps) or Low Tide Light (two longer laps). After entering solo or pairing, press B to browse. The first driver to press A selects their course for the race. See the full course, then zoom onto the grid for the 3–2–1 countdown. The camera follows your direction of travel. Hold A to accelerate and release to slow down. Tilt to steer and hold B at any speed to drift, including before the start. Release B and unwind the steering to catch the slide, or hold B and counter-steer lightly to trim it. Full opposite lock flicks the tail across. Tyre scrub costs speed as the slide deepens. Straighten the kart and stay on the throttle to regain speed. The camera pulls back as you speed up. Walls slow you down and swing the nose along them. The speedometer reads up to 200 km/h. Normal straight-line speed settles near 150 km/h. Earn nitro by drifting at speed or by collecting the one burger placed randomly on the course each race. Store up to two bottles and double-tap A for a two-second boost. Tight turns take less room at low speed. Push loose tyres and crates aside or take a clean line. You can turn around and drive the circuit backwards. Race the clock solo or make contact with a rival in linked play.
+## 六款游戏
 
-All games support solo play and two StickS3 devices. On the launcher, B selects a game and A opens it. Games that need the joystick are shown in their own orange group with a joystick badge, a "JOYSTICK REQUIRED" ribbon, and a ready/not-found status; they cannot be opened without the unit. On the waiting screen, B starts solo; A returns to the launcher. Shake the device twice quickly to open the exit prompt, then press A to exit or B to cancel. In solo play the prompt stays open until you choose. On-screen text is currently English.
+### Throwhalla · 熔岩投掷战
 
-The first card, **RANDOM**, searches for another player who also chose RANDOM. Once paired, both devices play the same randomly selected game. Press B while searching to draw a game for solo practice. MidDiff enters the draw only when both players have a joystick, or when the local player has one in solo. Android touch controls count as a joystick. If MidDiff is drawn, finish gyro calibration before play. Rematches keep the selected game.
+在熔岩上方的两座平台隔空交手。倾斜设备瞄准，蓄力投出武器，用场上的道具改变战局。
 
-## Hardware
+![Throwhalla 游戏截图，两位玩家在熔岩上方的平台交手](assets/screenshots/throwhalla.png)
 
-- M5Stack StickS3 with a USB-C data cable.
-- Multiplayer supports two compatible StickS3 devices over ESP-NOW or one StickS3 and the local Android player over a password-protected hotspot. See the [Android build and connection guide (Chinese)](android/README.md).
-- MidDiff needs an [M5Stack Unit Joystick2](https://shop.m5stack.com/products/i2c-joystick-2-unit-stm32g030) on the Grove port (I2C `0x63`), mounted on the left of the device held in landscape. The Grove 5 V output is switched on only while a joystick game is selected or RANDOM is searching.
-- A Windows PC is the documented development setup. PlatformIO, the ESP32 Arduino platform, and M5Unified are used to build the firmware.
+### BigBump · 竖屏相扑
 
-## Build and upload
+竖握 StickS3，按 A 并倾斜设备移动，按 B 充气冲撞。抢道具、避开尖刺，把对手撞向带刺的场边得分。
 
-Install [PlatformIO Core](https://platformio.org/install/cli) and Python. From PowerShell in this directory:
+![BigBump 游戏截图，两个充气斗士在竖屏擂台上对峙](assets/screenshots/bigbump.png)
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install platformio
-.\.venv\Scripts\pio.exe run -e m5stack-sticks3
-```
+### MoonDuel · 月下刀枪对决
 
-Connect the StickS3 and upload (replace `COM9` with its current port):
+在月下木桥扮演武士或枪手。倾斜移动，B 跳跃，A 攻击。武士能用月牙斩反弹子弹，枪手能在空中开火。双人先得五分获胜，单人可以对着只接收中性输入的对手练招。
 
-```powershell
-.\.venv\Scripts\pio.exe device list
-.\.venv\Scripts\pio.exe run -e m5stack-sticks3 -t upload --upload-port COM9
-```
+![MoonDuel 双人画面，武士和枪手站在月下木桥两端](assets/screenshots/moonduel.png)
 
-The first build downloads the ESP32 toolchain, Arduino framework, and M5Unified. If upload cannot connect, put the StickS3 into its USB bootloader using its side reset button, then retry. You can also build one game at a time with `dev-throwhalla`, `dev-bumperduel`, `dev-samuraiduel`, `dev-middiff`, or `dev-hwydrift`.
+### HwyDrift · 双赛道漂移竞速
 
-## Project structure
+竖握设备，倾斜转向、按住 A 加速、按住 B 漂移。高速漂移可以积攒氮气，双击 A 喷射。铜厂和落潮灯塔两条赛道都能单人跑计时，也能双人抢先冲线。
 
-`src/core` contains the hardware-independent game contract, input types, wire encoding, settings, and display/input support. `src/net` pairs devices and transports host-authoritative snapshots over ESP-NOW. `src/ui` implements the launcher, settings, and play flow. Each folder in `src/games` contains a game's rules and view. See [the architecture guide](docs/architecture.md) for component responsibilities and data flow.
+![HwyDrift 双人画面，两辆赛车在落潮灯塔赛道过弯](assets/screenshots/hwydrift.png)
 
-## Add a game
+### SnowDuel · 雪球擂台
 
-Implement the `arcade::IGame` contract, keep simulation and serialization testable without hardware, add a view, register the game, and add host-side rule/network tests. The [game development guide](docs/adding-a-game.md) explains the steps, protocol identifiers, controls, and validation workflow.
+倾斜控制方向，按住 A 推雪球，滚过新雪让球变大。按住 B 蓄力，松手把雪球推出去。趁冰面逐圈缩小，把对手撞下擂台。
 
-## Tests
+![SnowDuel 游戏截图，两位玩家在圆形冰面上推雪球和对峙](assets/screenshots/snowduel.png)
 
-Host tests require a C++17 compiler (`g++` or Visual Studio C++ on Windows):
+### MidDiff · 第一人称中门对狙 · 需要外接摇杆
 
-```powershell
-python test_host/run_tests.py
-```
+在沙漠老城隔着升降闸门对狙。用摇杆移动，转动 StickS3 瞄准，A 开火，B 切换 2× 瞄准镜。双人先得五分获胜，单人可进靶场练习。
 
-Build all firmware games with `pio run -e m5stack-sticks3`. Hardware serial test scripts under `test_host/` are development tools and require two connected devices where applicable.
+![MidDiff 双人画面，从第一人称视角看向沙漠老城的中门](assets/screenshots/middiff.png)
 
-## Version and compatibility
+以上均为游戏在 StickS3 模拟器中运行时的截图。
 
-Firmware identifies itself as version 1.0. Online devices must use compatible firmware, game IDs, and game protocol versions; update both devices together when in doubt.
+## 开始玩
 
-## License
+- **双人对战**：两台 StickS3 使用兼容固件。双方在启动器按 B 选同一款游戏，按 A 进入等待室，设备会自动配对。想随机打一局，双方都选 **RANDOM**。
+- **Android 联机**：一台 StickS3 也能和一部 Android 手机对战。在 StickS3 的设置中开启 **PHONE LINK**，手机加入设备热点后用 Stick Arcade Android 客户端进入同一款游戏。
+- **单人练习**：在游戏等待室按 B 进入单人。
+- **摇杆要求**：MidDiff 需要把 **M5Stack Unit Joystick2** 接到 StickS3 的 Grove 接口，双机对战时两边都要接。其余五款用设备内置的体感和 A/B 键即可游玩。
 
-This project is licensed under the [MIT License](LICENSE).
+[固件发布](https://github.com/veryniubia/Stick-Arcade/releases) · [Android 联机说明](https://github.com/veryniubia/Stick-Arcade/blob/main/android/README.md) · [项目架构](https://github.com/veryniubia/Stick-Arcade/blob/main/docs/architecture.zh-CN.md) · [添加游戏](https://github.com/veryniubia/Stick-Arcade/blob/main/docs/adding-a-game.zh-CN.md) · [MIT 许可证](https://github.com/veryniubia/Stick-Arcade/blob/main/LICENSE)
+
+## English
+
+**Six pixel-art games in one firmware. Two StickS3s for head-to-head play.**
+
+Stick Arcade is an open-source collection of motion-controlled games for the **M5Stack StickS3**. Each player holds their own device and connects directly over **ESP‑NOW**. No router or internet connection is needed. Every game also has a solo practice mode.
+
+### Throwhalla · Lava arena duel
+
+Fight from platforms above a lava pit. Tilt to aim, charge your throw, and use arena power-ups to turn the fight.
+
+![Throwhalla gameplay, with two fighters on platforms above lava](assets/screenshots/throwhalla.png)
+
+### BigBump · Portrait sumo
+
+Hold the StickS3 upright. Hold A and tilt to move, then press B to puff up and bump. Grab items, dodge spikes, and knock your rival into the spiked walls to score.
+
+![BigBump gameplay, with two inflatable fighters in a portrait arena](assets/screenshots/bigbump.png)
+
+### MoonDuel · Samurai versus gunslinger
+
+Tilt to move, press B to jump, and press A to attack on a moonlit bridge. The samurai can reflect bullets with a crescent slash, and the gunslinger can fire in midair. First to five wins in versus. In solo practice, the opponent receives neutral input.
+
+![MoonDuel multiplayer, with a samurai and a gunslinger on a moonlit bridge](assets/screenshots/moonduel.png)
+
+### HwyDrift · Drift racing on two circuits
+
+Tilt to steer, hold A to accelerate, and hold B to drift. Build nitro with high-speed drifts and double-tap A to boost. Race the clock or a friend at Copper Mill and Low Tide Light.
+
+![HwyDrift multiplayer, with two karts cornering at Low Tide Light](assets/screenshots/hwydrift.png)
+
+### SnowDuel · Snowball showdown
+
+Tilt to steer and hold A to push your snowball through fresh snow to grow it. Hold B to charge, then release to send it rolling. Knock your rival off the rink as the ice shrinks.
+
+![SnowDuel gameplay, with two players and a snowball on a round rink](assets/screenshots/snowduel.png)
+
+### MidDiff · First-person sniper duel · Joystick required
+
+Line up a shot through the gate of a desert old town. Move with the joystick, turn the StickS3 to aim, press A to fire, and press B to switch the 2× scope. Play first to five or practice in the solo target range.
+
+![MidDiff multiplayer, looking toward the desert town gate in first person](assets/screenshots/middiff.png)
+
+All screenshots were captured in the StickS3 simulator.
+
+### How to play
+
+- **Versus**. Run compatible firmware on two StickS3s. Both players use B to select the same game and A to open its lobby. Pairing starts automatically. Pick **RANDOM** on both devices to draw a game.
+- **Android multiplayer**. One StickS3 can play against an Android phone. Turn on **PHONE LINK** in the StickS3 settings, join the device's hotspot on the phone, and open the same game in the Stick Arcade Android app.
+- **Solo practice**. Press B in the game lobby.
+- **Joystick**. MidDiff requires an **M5Stack Unit Joystick2** connected to the Grove port on each participating StickS3. The other five games use the built-in motion controls and A/B buttons.
+
+[Firmware releases](https://github.com/veryniubia/Stick-Arcade/releases) · [Android setup (Chinese)](https://github.com/veryniubia/Stick-Arcade/blob/main/android/README.md) · [Architecture](https://github.com/veryniubia/Stick-Arcade/blob/main/docs/architecture.md) · [Add a game](https://github.com/veryniubia/Stick-Arcade/blob/main/docs/adding-a-game.md) · [MIT License](https://github.com/veryniubia/Stick-Arcade/blob/main/LICENSE)

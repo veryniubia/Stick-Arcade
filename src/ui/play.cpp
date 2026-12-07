@@ -75,7 +75,7 @@ arcade::IGame& game() { return *g_gi.game; }
 bool liveB() {
     const auto& info=*g_entry->info;
     return (input::bHeld() && (g_bArmed || info.tiltWheel)) || debug::braking() ||
-           (!info.portrait && !info.tiltWheel && debug::charging());
+           (!info.portrait && !info.tiltWheel && strcmp(info.id,"snowduel") != 0 && debug::charging());
 }
 
 // Hands over the local player's hands. While the exit confirmation is open the held keys are frozen so that a
@@ -94,6 +94,9 @@ PadInput makePad() {
         } else {
             p.jumpCount = g_frozenJumpCount - g_jumpSkip;
         }
+    } else if (strcmp(g_entry->info->id, "snowduel") == 0) {
+        // SnowDuel steers relative to gravity in physical degrees.
+        p.aim = debug::aim(input::rawTiltDeg());
     } else if (g_entry->info->tiltWheel) {
         p.aim = debug::aim(input::wheelTiltDeg());
     } else {

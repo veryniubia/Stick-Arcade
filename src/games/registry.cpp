@@ -18,6 +18,7 @@
 #define GAME_BUMPERDUEL 1
 #define GAME_SAMURAIDUEL 1
 #define GAME_MIDDIFF 1
+#define GAME_SNOWDUEL 1
 #endif
 
 #ifdef GAME_THROWHALLA
@@ -44,6 +45,10 @@
 #include "games/hwydrift/hwydrift.h"
 #endif
 
+#ifdef GAME_SNOWDUEL
+#include "games/snowduel/snowduel.h"
+#endif
+
 namespace registry {
 
 namespace {
@@ -60,6 +65,9 @@ const GameEntry kGames[] = {
 #endif
 #ifdef GAME_HWYDRIFT
     {&kHwyDriftInfo, "HwyDrift", nullptr, hwy::drawCard, hwy::drawLobby},
+#endif
+#ifdef GAME_SNOWDUEL
+    {&kSnowDuelInfo, "SnowDuel", nullptr, snowduel_view::drawCard, snowduel_view::drawLobby},
 #endif
 #ifdef GAME_MIDDIFF
     {&kMidDiffInfo, "MidDiff", nullptr, middiff_view::drawCard, middiff_view::drawLobby},

@@ -104,7 +104,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     check_wheel()
     images = []
-    for index, name in enumerate(['throwhalla', 'big-bump', 'moonduel', 'hwydrift', 'middiff']):
+    for index, name in enumerate(['throwhalla', 'big-bump', 'moonduel', 'hwydrift', 'snowduel', 'middiff']):
         actions = menu(index + 1)
         tap(actions, 100, 'a')  # Enter from the real launcher.
         tap(actions, 115, 'b')  # Solo.
@@ -119,7 +119,7 @@ def main():
             actions += [(170, 'tilt', 25), (220, 'tilt', -20), (250, 'tilt', 0)]
         actions += [(200, 'a', 1), (230, 'a', 0)]
         tap(actions, 240, 'b')
-        actions += [(180, 'shot', 'playing.ppm'), (270, 'shot', 'action.ppm'),
+        actions += [(180, 'shot', 'playing.ppm'), (227 if name == 'snowduel' else 270, 'shot', 'action.ppm'),
                     (275, 'shake', 1), (295, 'shot', 'exit.ppm')]
         tap(actions, 305, 'a')
         out, rows, events = run(name, actions)
@@ -137,6 +137,9 @@ def main():
             assert abs(float(rows[220]['yaw']) - 35) < .1, rows[220]
             assert abs(float(rows[231]['yaw'])) < .1, rows[231]
             assert float(rows[260]['pitch']) > 5, rows[260]
+        elif name == 'snowduel':
+            assert abs(float(rows[150]['tilt'])) < 1 and float(rows[200]['tilt']) > 20
+            assert any(e['event'] == 'lobby' and e['value'] == '8' for e in events)
         elif name == 'hwydrift':
             assert float(rows[215]['wheelTilt']) < -17 and int(rows[215]['joyX']) == 0
             assert any(e['event'] == 'lobby' and e['value'] == '7' for e in events)
@@ -156,7 +159,7 @@ def main():
 
     # A virtual device pose is an angle, not a turn command. Hold each pose
     # long enough to expose continued rotation; test return after both stops.
-    actions = menu(5)
+    actions = menu(6)
     tap(actions, 100, 'a')
     tap(actions, 115, 'b')
     tap(actions, 195, 'b')
@@ -172,7 +175,7 @@ def main():
     print('PASS MidDiff pose: hold left/right, return to centre, recover from both stops')
 
     # Settings changes persist separately for each virtual device.
-    actions = menu(6)
+    actions = menu(7)
     tap(actions, 116, 'a')
     tap(actions, 126, 'a')
     actions += [(130, 'shot', 'settings.ppm')]
@@ -180,11 +183,11 @@ def main():
     saved = out / 'settings-1.bin'
     assert saved.exists()
     before = saved.read_bytes()
-    run('settings', menu(6) + [(124, 'shot', 'launcher.ppm')], 130)
+    run('settings', menu(7) + [(124, 'shot', 'launcher.ppm')], 130)
     assert saved.read_bytes() == before
     images.append(('settings', Image.open(out / 'settings.ppm').copy()))
     # Missing joystick must prevent starting MidDiff.
-    actions = menu(5) + [(0, 'connected', 0)]
+    actions = menu(6) + [(0, 'connected', 0)]
     tap(actions, 100, 'a')
     _, _, events = run('no-joystick', actions, 150)
     assert not any(e['event'] == 'lobby' for e in events), events
@@ -201,13 +204,14 @@ def main():
     tap(actions, 104, 'b')  # B arrives before the joystick probe finishes.
     _, _, events = run('random-solo', actions, 200)
     assert any(e['event'] == 'solo' for e in events), events
-    assert {e['value'] for e in events if e['event'] == 'lobby'} & {'1', '4', '5', '7'}, events
+    assert {e['value'] for e in events if e['event'] == 'lobby'} & {'1', '4', '5', '7', '8'}, events
     print('PASS RANDOM solo without joystick')
 
     check_link('link', 3, images)
     check_link('random-link', 0, images)
     check_link('random-middiff', 0, None, both_sticks=True)
     check_link('hwydrift-link', 4, None)
+    check_link('snowduel-link', 5, images)
     subprocess.run([str(EXE), '--frames', '20', '--output', str(OUT / 'window')], check=True, timeout=15)
     print('PASS Windows window/control creation, painting and clean exit')
     sheet = Image.new('RGB', (3 * 500, ((len(images) + 2) // 3) * 520), '#141827')
@@ -243,11 +247,13 @@ def check_link(name, index, images, both_sticks=False):
                         (565, 'tilt', 20 if device == 1 else -20),
                         (567, 'b', 1), (580, 'tilt', 0), (584, 'b', 0),
                         (590, 'shot', 'race.ppm')]
+        if name == 'snowduel-link':
+            actions += [(545, 'a', 1), (571, 'a', 0), (577, 'b', 1), (579, 'b', 0)]
         actions += [(600, 'shot', 'online.ppm')]
         script = out / 'input.txt'
         script.write_text(''.join(f'{f} {k} {v}\n' for f, k, v in sorted(actions)))
-        # With five eligible games this seed selects MidDiff for the calibration check.
-        seed = 121 if device == 1 else (155 if both_sticks else 132)
+        # With six eligible games this seed selects MidDiff for the calibration check.
+        seed = 121 if device == 1 else (157 if both_sticks else 132)
         procs.append(subprocess.Popen([str(EXE), '--headless', '--realtime', '--seed', str(seed), '--frames', '620',
                                       '--device', str(device), '--script', str(script), '--output', str(out)]))
     try:
@@ -270,7 +276,7 @@ def check_link(name, index, images, both_sticks=False):
         if images is not None:
             images.append((f'{name} device {device}', Image.open(out / 'online.ppm').copy()))
     assert roles == {'1', '2'}, roles
-    expected = {'7'} if index == 4 else {'6'} if both_sticks else {'1', '4', '5', '7'}
+    expected = {'8'} if index == 5 else {'7'} if index == 4 else {'6'} if both_sticks else {'1', '4', '5', '7', '8'}
     assert len(games) == 1 and games <= expected, games
     if name == 'hwydrift-link':
         views = [Image.open(OUT / f'{name}-{device}' / 'race.ppm') for device in (1, 2)]

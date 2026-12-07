@@ -15,6 +15,6 @@ constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
 }
 
 constexpr const char* kPlatformName = "STICK ARCADE";
-constexpr const char* kVersion = "1.0";
+constexpr const char* kVersion = "1.1";
 
 }  // namespace platform

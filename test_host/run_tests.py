@@ -15,6 +15,7 @@ TESTS = {
     'core_test': ['src/core/game_instance.cpp',
                   'src/games/throwhalla/throwhalla.cpp', 'src/games/throwhalla/game.cpp'],
     'bumperduel_test': ['src/games/bumperduel/bumperduel.cpp'],
+    'snowduel_test': ['src/games/snowduel/snowduel.cpp'],
     'samuraiduel_test': ['src/games/samuraiduel/samuraiduel.cpp'],
     'middiff_test': ['src/games/middiff/middiff.cpp'],
     'hwydrift_test': ['src/games/hwydrift/hwydrift.cpp', 'src/games/hwydrift/course.cpp',
