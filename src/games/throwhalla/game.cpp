@@ -117,6 +117,7 @@ void Game::begin(GameMode m, uint32_t seed) {
     }
     players[0].item = randomItem();
     players[1].item = randomItem();
+    players[1].itemUsed = mode == GameMode::Solo;
     startRound(false);
 }
 
@@ -223,6 +224,8 @@ void Game::refreshItems() {
         p.item = randomItem();
         p.itemUsed = false;
     }
+    // The solo dummy never throws, so it starts every round with its throw already spent.
+    if (mode == GameMode::Solo) players[1].itemUsed = true;
     ev_ |= EV_REFRESH;
 }
 
