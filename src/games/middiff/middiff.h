@@ -16,7 +16,7 @@ public:
     // Arena. Each team walks in |x| <= kHalfWidth, kNearZ <= depth <= kFarZ on its own side; the mid area is closed.
     static constexpr float kArenaHalfWidth = 6.0f, kWallZ = 15.0f, kWallHeight = 4.0f;
     static constexpr float kHalfWidth = 5.0f, kNearZ = 6.2f, kFarZ = 14.3f, kStartDepth = 8.5f;
-    static constexpr float kHighCover = 1.5f, kLowCover = 1.1f, kGateHeight = 2.9f;
+    static constexpr float kGateHeight = 2.9f;
 
     // Body. Nobody can duck: the head is always over the high cover and the chest over the low one.
     static constexpr float kStandHeight = 1.8f, kEye = 1.65f;

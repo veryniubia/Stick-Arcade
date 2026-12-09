@@ -117,7 +117,7 @@ def main():
         check('real round starts generate all counts 0 through 3', counts == {0, 1, 2, 3})
         check('real random spawns allow duplicate types', duplicate)
 
-        # Verify the remaining second game is reachable after removing Paddle.
+        # Verify BigBump is reachable from the launcher.
         parse_states = False
         send('z'); wait_play(); shots('big_bump')
         check('BigBump remains reachable and pairs as game two', True)

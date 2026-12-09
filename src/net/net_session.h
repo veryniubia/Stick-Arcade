@@ -50,7 +50,6 @@ public:
     // While not joinable the session keeps announcing itself and notices other players (peerNearby) but does
     // not pair. Solo play turns it on when the user accepts an opponent.
     void setJoinable(bool on) { joinable_ = on; }
-    bool joinable() const { return joinable_; }
     // A device running the same game and protocol announced itself in the last second and a half.
     bool peerNearby(uint32_t nowMs) const;
 

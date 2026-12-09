@@ -63,8 +63,9 @@ def main():
     tap(bounds,.66)  # A returns from SEARCHING.
     bounds = state("Menu")
     tap(bounds,.34)  # Skip the first card, RANDOM.
-    labels = ("THROWHALLA","BigBump","MoonDuel","HwyDrift","MidDiff")
-    for i,name in enumerate(("Throwhalla","BigBump","MoonDuel","HwyDrift","MidDiff")):
+    games = [("Throwhalla", "THROWHALLA"), ("BigBump", "BigBump"), ("MoonDuel", "MoonDuel"),
+             ("HwyDrift", "HwyDrift"), ("SnowDuel", "SnowDuel"), ("MidDiff", "MidDiff")]
+    for i,(name,label) in enumerate(games):
         if i: tap(bounds,.34)  # launcher remembers the last card
         tap(bounds,.66)
         bounds = state("Lobby")
@@ -74,8 +75,8 @@ def main():
             tap(bounds,b)
             time.sleep(2)
         tap(bounds,b)
-        bounds = state(labels[i]+" Solo")
-        assert (bounds[3] > bounds[2]) == (i in (1,3)), (name, bounds)
+        bounds = state(label+" Solo")
+        assert (bounds[3] > bounds[2]) == (name in ("BigBump", "HwyDrift")), (name, bounds)
         shot(name)
         tap(bounds,.86 if joystick else .66)
         shell("input","keyevent","KEYCODE_HOME")
