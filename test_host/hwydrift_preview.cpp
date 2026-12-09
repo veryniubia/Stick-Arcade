@@ -46,7 +46,6 @@ int main(int argc,char** argv) {
     race.begin(arcade::Mode::Solo,0);
 
     arcade::DrawCtx ctx;
-    ctx.solo=true;
     race.prime(pads);
     race.draw(0,ctx); save("select_mill");
     ++pads[0].bCount;

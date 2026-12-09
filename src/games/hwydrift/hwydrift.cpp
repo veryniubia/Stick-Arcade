@@ -6,7 +6,7 @@
 namespace {
 arcade::IGame* create(void* mem, arcade::Arena&) { return new (mem) hwy::Race(); }
 }
-const arcade::GameInfo kHwyDriftInfo = {"hwydrift",7,8,sizeof(hwy::Race),0,create,2,true,false,false,true};
+const arcade::GameInfo kHwyDriftInfo = {"hwydrift",7,9,sizeof(hwy::Race),0,create,2,true,false,false,true};
 
 namespace hwy {
 namespace {
@@ -195,7 +195,7 @@ void Race::setGrid() {
     selecting=false;
     introTicks=solo ? kGridTicks : 0;
     for (int i=0;i<2;++i) {
-        cars[i].pos=circuit().nodes[0].center+Vec{3,solo ? 0.f : (i ? 4.f : -4.f)};
+        cars[i].pos=circuit().nodes[0].center+Vec{3,i ? 4.f : -4.f};
         cars[i].section=circuit().nearestRoad(cars[i].pos).section;
     }
     for (int i=0;i<kProps;++i) props[i].pos=circuit().props[i];
@@ -241,7 +241,7 @@ void Race::collectBurger() {
     constexpr float reach=carRadius+3.f;
     float nearest=reach*reach;
     int winner=-1;
-    for (int i=0;i<(solo ? 1 : 2);++i) {
+    for (int i=0;i<2;++i) {
         if (cars[i].finish || cars[i].bottles>=kMaxBottles) continue;
         const Vec delta=cars[i].pos-burgerPos;
         const float d2=delta.dot(delta);
@@ -303,7 +303,10 @@ bool Race::prepareStart(const PadInput pads[2]) {
 }
 
 arcade::MatchPhase Race::phase() const {
-    return cars[0].finish && (solo || cars[1].finish) ? arcade::MatchPhase::MatchEnd : arcade::MatchPhase::Playing;
+    const uint32_t a = cars[0].finish, b = cars[1].finish;
+    if (!a && !b) return arcade::MatchPhase::Playing;
+    const uint32_t first = a && b ? std::min(a, b) : std::max(a, b);
+    return tick - first >= kFinishTicks ? arcade::MatchPhase::MatchEnd : arcade::MatchPhase::RoundEnd;
 }
 
 uint32_t Race::step(float dt, const PadInput pads[2]) {
@@ -316,11 +319,11 @@ uint32_t Race::step(float dt, const PadInput pads[2]) {
     }
     ++tick;
     unsigned events[2]={};
-    const int count=solo ? 1 : 2;
-    for (int i=0;i<count;++i) {
+    for (int i=0;i<2;++i) {
         if (cars[i].finish) continue;
-        checkBoostInput(i,pads[i]);
-        events[i]=drive(cars[i],pads[i],dt);
+        const PadInput pad = solo && i == 1 ? PadInput{} : pads[i];
+        checkBoostInput(i,pad);
+        events[i]=drive(cars[i],pad,dt);
     }
     for (int j=0;j<kProps;++j) {
         Body& p=props[j];
@@ -333,18 +336,18 @@ uint32_t Race::step(float dt, const PadInput pads[2]) {
         for (int j=0;j<kProps;++j) {
             for (int n=0;n<j;++n)
                 contact(props[n],props[j],propRadius(n)+propRadius(j),inverseMass(n),inverseMass(j));
-            for (int i=0;i<count;++i) {
+            for (int i=0;i<2;++i) {
                 if (cars[i].finish) continue;
                 float closing=contact(cars[i],props[j],carRadius+propRadius(j),1,inverseMass(j));
                 hit(cars[i],closing,j%2 ? Surface::Crate : Surface::Tyre,events[i]);
             }
             confine(props[j],propRadius(j),circuit().nearestRoad(props[j].pos));
         }
-        if (!solo && !cars[0].finish && !cars[1].finish) {
+        if (!cars[0].finish && !cars[1].finish) {
             float closing=contact(cars[0],cars[1],2*carRadius,1,1);
             for (int i=0;i<2;++i) hit(cars[i],closing,Surface::Kart,events[i]);
         }
-        for (int i=0;i<count;++i) {
+        for (int i=0;i<2;++i) {
             if (cars[i].finish) continue;
             const Road road=circuit().nearestRoad(cars[i].pos);
             hit(cars[i],scrape(cars[i],road),Surface::Rail,events[i]);

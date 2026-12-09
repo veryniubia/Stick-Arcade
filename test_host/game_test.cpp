@@ -159,23 +159,29 @@ static void testTwoSources() {
     }
 }
 
-static void testImmediateWinAndDraw() {
+static void testSettlementWithAnInFlightReply() {
     for (int draw = 0; draw < 2; ++draw) {
         Sim s;
         s.g.begin(GameMode::Versus, 1);
         s.g.players[0].score = 4;
         s.g.players[1].score = draw ? 4 : 0;
         placeHit(s, 0, 0, 1);
-        if (draw) placeHit(s, 1, 1, 0);
+        if (draw) {
+            placeHit(s, 1, 1, 0);
+            s.g.proj[1].x += 20;
+            s.g.proj[1].vx = -180;
+        }
         s.tick();
         CHECK(s.g.phase == Phase::RoundEnd);
         CHECK(s.g.players[0].score == 5);
-        CHECK(s.g.isDraw() == bool(draw));
-        placeHit(s, 2, 1, 0); // later damage must not count
+        CHECK(!s.g.isDraw() && s.g.players[1].score == (draw ? 4 : 0));
+        s.run(0.25f);
+        CHECK(s.g.phase == Phase::RoundEnd && s.g.players[1].score == (draw ? 5 : 0));
         s.run(cfg::ROUND_END_SEC + 0.1f);
         CHECK(s.g.phase == Phase::MatchEnd);
         CHECK(s.g.winner == (draw ? -1 : 0));
         CHECK(s.g.players[1].score == (draw ? 5 : 0));
+        CHECK(s.g.isDraw() == bool(draw));
     }
 }
 
@@ -269,20 +275,20 @@ static void testFirstToFive() {
     CHECK(s.g.players[0].score == 4 && s.g.players[1].score == 4);
     CHECK(s.g.phase == Phase::Playing);
 
-    // The first damage decides at once, without waiting for the opponent's throw.
+    // Match point starts the buffer without waiting for a new throw.
     s.g.players[0].item = ItemType::Knife;
     s.shoot(0, 0.0f, 0.75f);
     s.run(0.8f);
     CHECK(s.g.players[1].hit);
     CHECK(s.g.phase == Phase::RoundEnd);
     CHECK(s.g.players[0].score == 5 && s.g.players[1].score == 4);
-    CHECK(s.g.matchLoser() == 1);
+    CHECK(s.g.matchLoser() == -1);
     s.run(cfg::ROUND_END_SEC + 0.1f);
     CHECK(s.g.phase == Phase::MatchEnd && s.g.winner == 0);
     CHECK(s.g.matchLoser() == 1);
 }
 
-static void testLateDamageIgnored() {
+static void testNewThrowsBlockedDuringSettlement() {
     Sim s;
     s.g.begin(GameMode::Versus, 3);
     reachFourEach(s);
@@ -306,36 +312,30 @@ static void testMatchLoserOnlyWhenDecided() {
     CHECK(g.matchLoser() == -1);
 }
 
-// Solo: the dummy never throws, so the round ends right after the player's throw; rounds go on forever.
-static void testSoloRound() {
+static void testSoloUsesTheSameTurnTimeout() {
     Sim s;
     s.g.begin(GameMode::Solo, 3);
-    CHECK(s.g.players[1].itemUsed && s.g.players[1].item == ItemType::None);
-    s.g.players[0].item = ItemType::Knife;
-    s.shoot(0, 45.0f, 0.3f);
-    CHECK(s.g.players[0].itemUsed);
-    CHECK(s.g.phase == Phase::Playing);  // the knife is still flying
-    for (int i = 0; i < 60 * 10 && s.g.phase != Phase::RoundEnd; ++i) s.tick();
-    CHECK(s.g.phase == Phase::RoundEnd);
+    CHECK(!s.g.players[1].itemUsed && s.g.players[1].item != ItemType::None);
+    s.shoot(1, 0.0f, 0.3f);
+    CHECK(!s.g.players[1].itemUsed && !s.g.players[1].charging);
+    CHECK(!s.g.proj[0].active);
+    s.run(cfg::TURN_TIMEOUT_SEC);
+    CHECK(s.g.phase == Phase::RoundEnd && s.g.players[0].itemUsed && s.g.players[1].itemUsed);
     s.run(cfg::ROUND_END_SEC + 0.1f);
     CHECK(s.g.phase == Phase::Playing);
     CHECK(!s.g.players[0].itemUsed && s.g.players[0].item != ItemType::None);
-    CHECK(s.g.players[1].itemUsed && s.g.players[1].item == ItemType::None);  // still a dummy
+    CHECK(!s.g.players[1].itemUsed && s.g.players[1].item != ItemType::None);
 }
 
-static void testSoloNeverEnds() {
+static void testSoloScoresOnBothSides() {
     Sim s;
     s.g.begin(GameMode::Solo, 5);
-    s.g.players[0].score = 20;
-    for (int round = 0; round < 8; ++round) {
-        s.g.players[0].item = ItemType::Knife;
-        s.shoot(0, 0.0f, 0.75f);  // straight at the dummy
-        s.run(1.0f);
-        s.run(cfg::ROUND_END_SEC + 0.1f);
-    }
-    CHECK(s.g.phase != Phase::MatchEnd && s.g.winner == -1);
-    CHECK(s.g.players[0].score > 20);  // hits still score
-    CHECK(s.g.matchLoser() == -1);
+    s.g.players[0].score = s.g.players[1].score = 4;
+    placeHit(s, 0, 0, 0, true);
+    s.tick();
+    CHECK(s.g.players[0].hit && s.g.players[1].score == 5 && s.g.phase == Phase::RoundEnd);
+    s.run(cfg::ROUND_END_SEC + 0.1f);
+    CHECK(s.g.phase == Phase::MatchEnd && s.g.winner == 1 && s.g.matchLoser() == 0);
 }
 
 // Versus: a player who never throws forfeits the throw after TURN_TIMEOUT_SEC so the round cannot hang.
@@ -355,13 +355,6 @@ static void testTurnTimeout() {
     CHECK(s.g.phase == Phase::Playing);  // next round started, the clock restarted
     CHECK(s.g.turnLeft() > cfg::TURN_TIMEOUT_SEC - 2.0f);
     CHECK(!s.g.players[1].itemUsed);
-}
-
-static void testTurnTimeoutNotInSolo() {
-    Sim s;
-    s.g.begin(GameMode::Solo, 7);
-    s.run(cfg::TURN_TIMEOUT_SEC + 5.0f);
-    CHECK(!s.g.players[0].itemUsed);
 }
 
 static void testMatchEnd() {
@@ -689,17 +682,16 @@ int main() {
     testShortHopDoesNotDodgeKnife();
     testBothHit();
     testTwoSources();
-    testImmediateWinAndDraw();
+    testSettlementWithAnInFlightReply();
     testWeaponCollisions();
     testRefreshRule();
     testRoundWaitsForBothThrows();
     testFirstToFive();
-    testLateDamageIgnored();
+    testNewThrowsBlockedDuringSettlement();
     testMatchLoserOnlyWhenDecided();
-    testSoloRound();
-    testSoloNeverEnds();
+    testSoloUsesTheSameTurnTimeout();
+    testSoloScoresOnBothSides();
     testTurnTimeout();
-    testTurnTimeoutNotInSolo();
     testMatchEnd();
     testKnifeBouncesOffObstacle();
     testBombFallsIntoLava();

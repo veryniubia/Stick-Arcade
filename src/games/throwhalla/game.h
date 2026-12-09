@@ -13,8 +13,7 @@ struct Powerup {
     Powerup() = default;
     Powerup(PowerupType kind, float px, float py) : type(kind), x(px), y(py) {}
 };
-// Solo: the opponent never moves and counts as "already thrown"; the player throws once per round, rounds repeat
-// forever and every hit on the opponent scores a point. Versus: two players, first to WIN_SCORE.
+// Both modes use the same round and match rules. Solo supplies neutral input for player 2.
 enum class GameMode : uint8_t { Solo, Versus };
 enum class Phase : uint8_t { Playing, RoundEnd, MatchEnd };
 

@@ -55,7 +55,7 @@ namespace {
 
 const GameEntry kGames[] = {
 #ifdef GAME_THROWHALLA
-    {&kThrowhallaInfo, "THROWHALLA", throwhalla_view::init, throwhalla_view::drawCard, throwhalla_view::drawLobby},
+    {&kThrowhallaInfo, "LavaToss", throwhalla_view::init, throwhalla_view::drawCard, throwhalla_view::drawLobby},
 #endif
 #ifdef GAME_BUMPERDUEL
     {&kBumperDuelInfo, "BigBump", nullptr, bumperduel_view::drawCard, bumperduel_view::drawLobby},
@@ -64,10 +64,10 @@ const GameEntry kGames[] = {
     {&kSamuraiDuelInfo, "MoonDuel", nullptr, samuraiduel_view::drawCard, samuraiduel_view::drawLobby},
 #endif
 #ifdef GAME_HWYDRIFT
-    {&kHwyDriftInfo, "HwyDrift", nullptr, hwy::drawCard, hwy::drawLobby},
+    {&kHwyDriftInfo, "TurboRush", nullptr, hwy::drawCard, hwy::drawLobby},
 #endif
 #ifdef GAME_SNOWDUEL
-    {&kSnowDuelInfo, "SnowDuel", nullptr, snowduel_view::drawCard, snowduel_view::drawLobby},
+    {&kSnowDuelInfo, "SnowDown", nullptr, snowduel_view::drawCard, snowduel_view::drawLobby},
 #endif
 #ifdef GAME_MIDDIFF
     {&kMidDiffInfo, "MidDiff", nullptr, middiff_view::drawCard, middiff_view::drawLobby},

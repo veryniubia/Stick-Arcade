@@ -182,7 +182,7 @@ void BumperDuelGame::draw(int local,const arcade::DrawCtx& ctx) {
         c.fillRect(x,y,16,2,rgb(12,24,33));
         c.fillRect(x,y,int(16*(1-p.cooldown/3)),2,p.cooldown>0 ? (i ? red:blue) : gold);
     }
-    const int start=ctx.solo ? 52:3;
+    const int start=3;
     for (int i=0;i<2;++i) {
         int x=start+i*33;
         char value[]={char('0'+score[i]),0};
@@ -198,7 +198,6 @@ void BumperDuelGame::draw(int local,const arcade::DrawCtx& ctx) {
     ui::shadowText(hint,67,234,1,own.cooldown>0 ? rgb(185,205,210):gold);
     if(phase_==arcade::MatchPhase::MatchEnd) {
         ui::matchResult(winner, local, 67, 115, 2);
-        if(ctx.solo)ui::shadowText("A AGAIN",67,148,1,ui::kWhite);
     }
 }
 void BumperDuelGame::sfx(uint32_t ev) {

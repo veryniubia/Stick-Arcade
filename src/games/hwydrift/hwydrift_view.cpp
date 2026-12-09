@@ -340,7 +340,6 @@ void Race::draw(int local,const arcade::DrawCtx& ctx) {
     if (selecting) { selectScreen(choices[local]); return; }
     auto& c=display::canvas();
     const Kart& me=cars[local];
-    const int count=solo ? 1 : 2;
     const float left=solo ? introTicks/60.f : ctx.countdownLeft;
     float blend=std::max(0.f,std::min(1.f,(kCountTicks+kFocusTicks-left*60.f)/kFocusTicks));
     blend=blend*blend*(3-2*blend);
@@ -378,7 +377,7 @@ void Race::draw(int local,const arcade::DrawCtx& ctx) {
             lastMark_[0]=lastMark_[1]=0;
         }
         drawTick_=tick;
-        for (int i=0;i<count;++i) {
+        for (int i=0;i<2;++i) {
             const Kart& k=cars[i];
             if (std::fabs(k.slip)<.055f || k.vel.dot(k.vel)<4) continue;
             const Vec heading={std::cos(k.heading),std::sin(k.heading)};
@@ -388,7 +387,7 @@ void Race::draw(int local,const arcade::DrawCtx& ctx) {
             lastMark_[i]=tick;
         }
     }
-    for (int i=0;i<count;++i) {
+    for (int i=0;i<2;++i) {
         for (int n=0;n<kMarks;++n) {
             const Mark& mark=marks_[i][n];
             const Mark& before=marks_[i][(n+kMarks-1)%kMarks];
@@ -404,7 +403,7 @@ void Race::draw(int local,const arcade::DrawCtx& ctx) {
     if (cam.zoom>=.7f) {
         const float dx=.9f*cam.zoom,dy=1.3f*cam.zoom;
         for (int i=0;i<kProps;++i) obstacleShadow(cam.screen(props[i].pos),cam.zoom,i%2,cam);
-        for (int i=0;i<count;++i) {
+        for (int i=0;i<2;++i) {
             const Vec p=cam.screen(cars[i].pos);
             if (p.x< -12 || p.x>147 || p.y<4 || p.y>237) continue;
             const Vec h={std::cos(cars[i].heading),std::sin(cars[i].heading)};
@@ -418,7 +417,7 @@ void Race::draw(int local,const arcade::DrawCtx& ctx) {
         if (p.x>=-5 && p.x<=139 && p.y>=11 && p.y<=230)
             ui::drawBurger(std::lround(p.x),std::lround(p.y));
     }
-    for (int i=0;i<count;++i) {
+    for (int i=0;i<2;++i) {
         const Kart& k=cars[i];
         const Vec p=cam.screen(k.pos);
         if (p.x< -12 || p.x>147 || p.y<4 || p.y>237) continue;
@@ -440,10 +439,15 @@ void Race::draw(int local,const arcade::DrawCtx& ctx) {
     }
     c.fillRect(0,0,135,16,ink);
     c.fillRect(0,225,135,15,ink);
-    c.fillRect(38,6,3,8,local ? ice : ember);
     char label[20],time[16];
-    std::snprintf(label,sizeof(label),"%d/%d",std::min(circuit().laps,std::max(1,me.laps+1)),circuit().laps);
-    ui::shadowText(label,55,10,1,cream);
+    for (int i=0;i<2;++i) {
+        const int player = local ^ i;
+        const uint16_t color = player ? ice : ember;
+        c.fillRect(38+49*i,6,3,8,color);
+        const Kart& kart = cars[player];
+        std::snprintf(label,sizeof(label),"%d/%d",std::min(circuit().laps,std::max(1,kart.laps+1)),circuit().laps);
+        ui::shadowText(kart.finish ? "DONE" : label,55+49*i,10,1,cream);
+    }
     clockText(time,sizeof(time),me.finish ? me.finish : tick);
     if (left>0) {
         ui::shadowText(circuit().name,67,233,1,cream);
@@ -459,13 +463,19 @@ void Race::draw(int local,const arcade::DrawCtx& ctx) {
         if (tick<39) ui::shadowText("GO",67,40,2,ice);
     }
     if (me.wrongWay) ui::shadowText("WRONG WAY",67,34,1,cream);
-    if (me.finish) {
-        const bool done=phase()==arcade::MatchPhase::MatchEnd;
-        const char* result=solo ? "FINISH" : !done ? "FINISHED" :
-            me.finish==cars[1-local].finish ? "TIE" : me.finish<cars[1-local].finish ? "YOU WIN" : "2ND PLACE";
-        c.fillRoundRect(6,86,123,45,4,ink);
-        ui::shadowText(result,67,100,2,local ? ice : ember);
-        ui::shadowText(solo ? "A = AGAIN" : done ? time : "WAIT FOR RIVAL",67,119,1,cream);
+    if (phase()==arcade::MatchPhase::MatchEnd) {
+        const uint32_t a = cars[0].finish, b = cars[1].finish;
+        const int winner = a == b ? -1 : !b || (a && a < b) ? 0 : 1;
+        c.fillRoundRect(6,86,123,49,4,ink);
+        ui::matchResult(winner,local,67,100,2);
+        for (int i=0;i<2;++i) {
+            const uint32_t finished = cars[i].finish;
+            if (finished) clockText(time,sizeof(time),finished);
+            std::snprintf(label,sizeof(label),"P%d %s",i+1,finished ? time : "DNF");
+            ui::shadowText(label,67,116+11*i,1,i ? ice : ember);
+        }
+    } else if (me.finish) {
+        ui::shadowText("FINISHED",67,100,2,cream);
     }
 }
 

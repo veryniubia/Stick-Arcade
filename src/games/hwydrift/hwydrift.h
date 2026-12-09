@@ -5,6 +5,7 @@
 namespace hwy {
 constexpr int kProps = 5;
 constexpr int kFocusTicks = 60, kCountTicks = 180, kGridTicks = 90+kFocusTicks+kCountTicks;
+constexpr uint32_t kFinishTicks = 90;
 constexpr float kEngineAcceleration = 84.f, kPoweredDrag = .95f;
 constexpr float kDialMaxKmh = 200.f;
 constexpr uint8_t kMaxBottles = 2, kBoostTicks = 120;

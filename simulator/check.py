@@ -95,7 +95,7 @@ def check_wheel():
     assert drive('tremor', 3.9, offset=-8)[0] == straight, 'tilt within the four-degree deadband'
     assert drive('right', 20)[1] > center + 1, 'right turn from an east-facing start'
     assert drive('left', -20)[1] < center - 1, 'left turn from an east-facing start'
-    print('PASS HwyDrift wheel: level, saved aim trim, neutral band, left and right')
+    print('PASS TurboRush wheel: level, saved aim trim, neutral band, left and right')
 
 
 def main():
@@ -104,7 +104,9 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     check_wheel()
     images = []
-    for index, name in enumerate(['throwhalla', 'big-bump', 'moonduel', 'hwydrift', 'snowduel', 'middiff']):
+    games = [('throwhalla', 'LavaToss'), ('big-bump', 'BigBump'), ('moonduel', 'MoonDuel'),
+             ('hwydrift', 'TurboRush'), ('snowduel', 'SnowDown'), ('middiff', 'MidDiff')]
+    for index, (name, title) in enumerate(games):
         actions = menu(index + 1)
         tap(actions, 100, 'a')  # Enter from the real launcher.
         tap(actions, 115, 'b')  # Solo.
@@ -154,8 +156,8 @@ def main():
             expected = (out / 'action.ppm').read_bytes()
             run(name, actions)
             assert (out / 'action.ppm').read_bytes() == expected, 'Seeded input replay changed'
-        images.append((name, image.copy()))
-        print(f'PASS {name}: launcher, solo, hardware input, shake confirmation, return')
+        images.append((title, image.copy()))
+        print(f'PASS {title}: launcher, solo, hardware input, shake confirmation, return')
 
     # A virtual device pose is an angle, not a turn command. Hold each pose
     # long enough to expose continued rotation; test return after both stops.

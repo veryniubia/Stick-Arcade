@@ -481,10 +481,14 @@ int main() {
     assert(std::fabs(k.heading-previous)<.01f && !k.drift && k.vel.dot(k.vel)<speed);
     startRace(race,arcade::Mode::Solo);
     pads[0].a=true;
+    // Start the steering-only run on the centreline, ahead of the parked kart.
+    k.pos = race.circuit().nodes[0].center + Vec{18,0};
+    k.section = race.circuit().nearestRoad(k.pos).section;
+    const float straightY = k.pos.y;
     for (int n=0;n<650 && k.pos.x<470;++n) {
         pads[0].aim=n%2 ? 3.9f : -3.9f;
         race.step(dt,pads);
-        assert(k.heading==0 && k.pos.y==grid.y && !k.impact);
+        assert(k.heading==0 && k.pos.y==straightY && !k.impact);
     }
     assert(k.pos.x>=470);
     pads[0]={};
@@ -500,12 +504,15 @@ int main() {
         assert((events&Race::Hit) && prop.pos.x>initial.x+1 && k.vel.x<40);
         checkSnapshot(race);
     }
-    startRace(race,arcade::Mode::Host);
-    race.cars[1].pos=k.pos+Vec{5.8f,0};
-    k.vel={32,0};
-    const unsigned bump=race.step(dt,pads);
-    assert((bump&Race::Hit) && ((bump>>4)&Race::Hit));
-    assert(race.cars[1].vel.x>10 && k.vel.x<25);
+    for (auto mode : {arcade::Mode::Host, arcade::Mode::Solo}) {
+        startRace(race,mode);
+        while (race.introTicks) race.step(dt,pads);
+        race.cars[1].pos=k.pos+Vec{5.8f,0};
+        k.vel={32,0};
+        const unsigned bump=race.step(dt,pads);
+        assert((bump&Race::Hit) && ((bump>>4)&Race::Hit));
+        assert(race.cars[1].vel.x>10 && k.vel.x<25);
+    }
     startRace(race,arcade::Mode::Solo);
     bool warned=false;
     while (race.tick<1800 && k.laps>=0) {
@@ -517,14 +524,21 @@ int main() {
     while (race.tick<4000 && k.laps>-2) follow(race,pads,-1);
     assert(k.laps==-2 && !k.finish);
     while (race.tick<12000 && !k.finish) follow(race,pads,1);
-    assert(k.finish && race.phase()==arcade::MatchPhase::MatchEnd);
+    assert(k.finish && race.phase()==arcade::MatchPhase::RoundEnd);
     checkSnapshot(race);
     startRace(race,arcade::Mode::Solo);
     while (!k.finish && race.tick<6000) follow(race,pads,1);
-    assert(k.finish && k.laps==3 && race.cars[1].pos.x==grid.x);
+    assert(k.finish && k.laps==3 && !race.cars[1].finish);
     const uint32_t finish=k.finish;
+    assert(race.phase()==arcade::MatchPhase::RoundEnd);
+    pads[1].a = true;
+    pads[1].aCount = 2;
+    for (uint32_t i=0;i<kFinishTicks;++i) race.step(dt,pads);
+    assert(race.phase()==arcade::MatchPhase::MatchEnd && !race.cars[1].finish);
+    assert(!race.cars[1].throttle);
     race.step(dt,pads);
-    assert(race.tick==finish);
+    assert(race.tick==finish+kFinishTicks);
+    checkSnapshot(race);
     std::printf("Copper Mill: three laps %.2fs, wheel, coast, slide, collisions, reverse lap and snapshot passed\n",finish/60.f);
 }
 

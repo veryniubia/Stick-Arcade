@@ -284,12 +284,20 @@ void settlementAndWire() {
     assert(client.decode(reader) && client.phase() == MatchPhase::RoundEnd);
     assert(client.players[0].out && client.players[1].out && client.score[0] == 4);
     for (int i = 0; i < 70; ++i) game.step(tick, pads);
-    assert(game.phase() == MatchPhase::Playing && game.score[0] == 5 && game.score[1] == 5);
+    assert(game.phase() == MatchPhase::MatchEnd && game.winner == -1 && game.score[0] == 5 && game.score[1] == 5);
+    arcade::Writer final;
+    game.encode(final);
+    arcade::Reader result(final.buf, final.n);
+    assert(client.decode(result) && client.phase() == MatchPhase::MatchEnd && client.winner == -1);
+    game.step(tick, pads);
+    assert(game.phase() == MatchPhase::MatchEnd);
+    game.begin(arcade::Mode::Solo, 42);
+    game.score[0] = 4;
     game.players[1].pos.x = 101;
     game.step(tick, pads);
-    assert(game.phase() == MatchPhase::RoundEnd && game.winner < 0);
+    assert(game.phase() == MatchPhase::RoundEnd);
     for (int i = 0; i < 70; ++i) game.step(tick, pads);
-    assert(game.phase() == MatchPhase::MatchEnd && game.winner == 0 && game.score[0] == 6);
+    assert(game.phase() == MatchPhase::MatchEnd && game.winner == 0 && game.score[0] == 5);
 }
 }
 

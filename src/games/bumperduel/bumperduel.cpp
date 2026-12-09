@@ -6,6 +6,8 @@ using std::min;
 using std::max;
 namespace {
 constexpr float pi = 3.14159265359f;
+constexpr float kSettlement = 1.5f;
+constexpr int kWinningScore = 5;
 float clamp(float v, float a, float b) { return max(a, min(b, v)); }
 float wrap(float a) { return atan2f(sinf(a), cosf(a)); }
 void bound(BumperDuelGame::Fighter& c) {
@@ -14,7 +16,7 @@ void bound(BumperDuelGame::Fighter& c) {
 }
 arcade::IGame* create(void* m, arcade::Arena&) { return new (m) BumperDuelGame(); }
 }
-const arcade::GameInfo kBumperDuelInfo = {"bumperduel", 4, 5, sizeof(BumperDuelGame), 0, create, 2, true};
+const arcade::GameInfo kBumperDuelInfo = {"bumperduel", 4, 6, sizeof(BumperDuelGame), 0, create, 2, true};
 const BumperDuelGame::Point BumperDuelGame::cage[8] = {
     {24,25}, {111,25}, {132,46}, {132,201}, {111,222}, {24,222}, {3,201}, {3,46}};
 const BumperDuelGame::Pillar BumperDuelGame::pillars[2] = {{54,90,7}, {81,157,7}};
@@ -34,7 +36,7 @@ float BumperDuelGame::heading(int i, float tilt) const {
 void BumperDuelGame::begin(arcade::Mode mode, uint32_t s) {
     if (mode != arcade::Mode::Client) { swapped = begun_ ? !swapped : false; begun_ = true; }
     mode_ = mode; solo = mode == arcade::Mode::Solo; seed = s;
-    elapsed = flash = 0; score[0] = score[1] = 0; winner = -1;
+    elapsed = flash = settle_ = 0; score[0] = score[1] = 0; winner = -1;
     phase_ = arcade::MatchPhase::Playing; drawnAt_ = 0;
     randomState = seed ? seed : 1; spawnTimer = 4;
     for (auto& item : items) item = Item();
@@ -52,7 +54,7 @@ void BumperDuelGame::prime(const PadInput p[2]) {
 void BumperDuelGame::drive(int i, const PadInput& p, float dt) {
     auto& c = cars[i];
     // The idle solo opponent has no sensor input and keeps its initial heading.
-    if (!(solo && i == 1)) c.angle = heading(i, p.aim);
+    if (phase_ == arcade::MatchPhase::Playing && !(solo && i == 1)) c.angle = heading(i, p.aim);
     c.control = (p.a ? 1 : 0) | (p.b ? 2 : 0);
     float drag = c.recoil > 0 ? 1.6f : 12.f;
     float target = c.slide > 0 ? 0 : p.a ? (c.shoes > 0 ? 80.f : 64.f) : 0;
@@ -127,17 +129,18 @@ uint32_t BumperDuelGame::collide() {
     return attackA || attackB || closing > 20 ? Impact : 0;
 }
 void BumperDuelGame::settleScores(uint8_t hits) {
-    if (phase_ != arcade::MatchPhase::Playing) return;
-    for (int i = 0; i < 2; ++i) if (hits & (1 << i)) score[i] = min(5, int(score[i]) + 1);
-    if (score[0] >= 5 || score[1] >= 5) {
-        winner = score[0] >= 5 ? (score[1] >= 5 ? -1 : 0) : 1;
-        phase_ = arcade::MatchPhase::MatchEnd;
+    if (phase_ == arcade::MatchPhase::MatchEnd) return;
+    for (int i = 0; i < 2; ++i) if (hits & (1 << i)) score[i] = min(kWinningScore, int(score[i]) + 1);
+    if (phase_ == arcade::MatchPhase::Playing && max(score[0], score[1]) >= kWinningScore) {
+        settle_ = kSettlement;
+        phase_ = arcade::MatchPhase::RoundEnd;
     }
 }
 uint32_t BumperDuelGame::step(float dt, const PadInput in[2]) {
-    if (mode_ == arcade::Mode::Client || phase_ != arcade::MatchPhase::Playing || !std::isfinite(dt) || dt <= 0) return 0;
+    if (mode_ == arcade::Mode::Client || phase_ == arcade::MatchPhase::MatchEnd || !std::isfinite(dt) || dt <= 0) return 0;
     dt = min(dt, .05f); elapsed += dt; flash = max(0.f, flash - dt);
-    PadInput p[2] = {in[0], solo ? PadInput() : in[1]};
+    const bool settling = phase_ == arcade::MatchPhase::RoundEnd;
+    const PadInput p[2] = {settling ? PadInput{} : in[0], settling || solo ? PadInput{} : in[1]};
     uint32_t ev = 0; uint8_t hits = 0;
     for (int i = 0; i < 2; ++i) {
         auto& c = cars[i]; c.cooldown = max(0.f, c.cooldown - dt);
@@ -146,7 +149,7 @@ uint32_t BumperDuelGame::step(float dt, const PadInput in[2]) {
         c.shield = max(0.f, c.shield - dt);
         bool press = p[i].bCount != lastB_[i] || (p[i].b && !heldB_[i]);
         lastB_[i] = p[i].bCount; heldB_[i] = p[i].b;
-        if (press && c.cooldown <= 0) { c.pulse = .5f; c.cooldown = 3; c.struck = false; ev |= Inflate; }
+        if (!settling && press && c.cooldown <= 0) { c.pulse = .5f; c.cooldown = 3; c.struck = false; ev |= Inflate; }
     }
     int steps = max(4, int(ceilf(dt * 240)));
     float sub = dt / steps;
@@ -169,7 +172,11 @@ uint32_t BumperDuelGame::step(float dt, const PadInput in[2]) {
         for (int i = 0; i < 2; ++i) hazards(i);
     }
     settleScores(hits);
-    if (phase_ == arcade::MatchPhase::MatchEnd) ev |= Finish;
+    if (settling && (settle_ -= dt) <= 0) {
+        winner = score[0] == score[1] ? -1 : score[0] > score[1] ? 0 : 1;
+        phase_ = arcade::MatchPhase::MatchEnd;
+        ev |= Finish;
+    }
     return ev;
 }
 uint32_t BumperDuelGame::random() {
@@ -229,8 +236,10 @@ uint32_t BumperDuelGame::updateItems(float dt) {
         if (near[0] && near[1]) winner = fabsf(dist[0]-dist[1]) < .01f ? int(random()&1) : dist[0]<dist[1] ? 0:1;
         events |= collect(winner,item.type); item=Item();
     }
-    spawnTimer = max(0.f,spawnTimer-dt);
-    if (spawnTimer <= 0) { spawnItem(); spawnTimer = 6 + (random()%2001)/1000.f; }
+    if (phase_ == arcade::MatchPhase::Playing) {
+        spawnTimer = max(0.f,spawnTimer-dt);
+        if (spawnTimer <= 0) { spawnItem(); spawnTimer = 6 + (random()%2001)/1000.f; }
+    }
     return events;
 }
 void BumperDuelGame::encode(arcade::Writer& w) const {
@@ -257,12 +266,12 @@ bool BumperDuelGame::decode(arcade::Reader& r) {
     next.seed = r.u32(); auto phase = r.u8(); next.winner = int8_t(r.u8());
     auto flags = r.u8(); next.elapsed = r.f32();
     next.score[0] = r.u8(); next.score[1] = r.u8(); next.flash = r.u8() / 100.f;
-    if ((phase != 0 && phase != 2) || flags > 3 || !std::isfinite(next.elapsed) || next.elapsed < 0 ||
-        next.score[0] > 5 || next.score[1] > 5 || next.flash > .25f || next.winner < -1 || next.winner > 1) return false;
+    if (phase > 2 || flags > 3 || !std::isfinite(next.elapsed) || next.elapsed < 0 ||
+        max(next.score[0], next.score[1]) > kWinningScore || next.flash > .25f || next.winner < -1 || next.winner > 1) return false;
     next.phase_ = arcade::MatchPhase(phase); next.solo = flags & 1; next.swapped = flags & 2;
-    bool end = next.score[0] == 5 || next.score[1] == 5;
-    int expected = next.score[0] == 5 ? (next.score[1] == 5 ? -1 : 0) : 1;
-    if (end != (phase == 2) || (!end && next.winner != -1) || (end && next.winner != expected)) return false;
+    const bool matchPoint = max(next.score[0], next.score[1]) == kWinningScore;
+    const int expected = next.score[0] == next.score[1] ? -1 : next.score[0] > next.score[1] ? 0 : 1;
+    if (matchPoint != (phase != 0) || next.winner != (phase == 2 ? expected : -1)) return false;
     for (auto& c : next.cars) {
         c.x = r.i16()/64.f; c.y = r.i16()/64.f; c.vx = r.i16()/64.f; c.vy = r.i16()/64.f;
         c.angle = r.i16()/8192.f; c.protection = r.u8()/100.f; c.cooldown = r.u16()/1000.f;

@@ -66,7 +66,7 @@ constexpr float BOOMERANG_PULL = 255.0f;
 constexpr int WIN_SCORE = 5;
 constexpr float ROUND_END_SEC = 1.2f;
 
-// Versus only: a player who has not thrown this long after the round started forfeits the throw,
+// A player who has not thrown this long after the round started forfeits the throw,
 // so a round cannot hang on an idle opponent. The last TURN_WARN_SEC seconds are shown as a bar.
 constexpr float TURN_TIMEOUT_SEC = 20.0f;
 constexpr float TURN_WARN_SEC = 5.0f;

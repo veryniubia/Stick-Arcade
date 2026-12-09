@@ -319,7 +319,7 @@ void SnowDuelGame::draw(int local, const arcade::DrawCtx& ctx) {
     c.fillRect(0, 0, 240, 15, night);
     c.drawFastHLine(0, 14, 240, cliff);
     for (int i = 0; i < 2; ++i) {
-        const int x = i ? 177 : ctx.solo ? 53 : 38;
+        const int x = i ? 177 : 38;
         char label[16];
         snprintf(label, sizeof(label), "P%d  %u", i + 1, unsigned(score[i]));
         ui::shadowText(label, x, 7, 1, lightCoats[i]);

@@ -51,6 +51,7 @@ class BumperDuelGame final : public arcade::IGame {
  private:
     arcade::Mode mode_ = arcade::Mode::Solo;
     bool begun_ = false;
+    float settle_ = 0;
     uint8_t lastB_[2] = {};
     bool heldB_[2] = {};
     float renderX_[2] = {}, renderY_[2] = {}, renderA_[2] = {};

@@ -1038,22 +1038,16 @@ void MidDiffGame::draw(int local, const arcade::DrawCtx& ctx) {
 
     // Scores by team, and the local player's mark.
     const int playerOfTeam[2] = {swap_ ? 1 : 0, swap_ ? 0 : 1};
-    if (ctx.solo) {
-        char label[20];
-        snprintf(label, sizeof(label), "%s KILLS %u", myTeam ? "CT" : "T", unsigned(score[0]));
-        ui::shadowText(label, 120, 7, 1, teamColor[myTeam]);
-    } else {
-        for (int t = 0; t < 2; ++t) {
-            const int center = t ? 172 : 68;
-            char label[16];
-            snprintf(label, sizeof(label), "%s %u", t ? "CT" : "T", unsigned(score[playerOfTeam[t]]));
-            ui::shadowText(label, center, 7, 1, teamColor[t]);
-            if (t == myTeam) c.drawFastHLine(center - 13, 12, 26, teamColor[t]);
-        }
-        char first[16];
-        snprintf(first, sizeof(first), "FIRST %d", kWinningScore);
-        ui::shadowText(first, 120, 7, 1, white);
+    for (int t = 0; t < 2; ++t) {
+        const int center = t ? 172 : 68;
+        char label[16];
+        snprintf(label, sizeof(label), "%s %u", t ? "CT" : "T", unsigned(score[playerOfTeam[t]]));
+        ui::shadowText(label, center, 7, 1, teamColor[t]);
+        if (t == myTeam) c.drawFastHLine(center - 13, 12, 26, teamColor[t]);
     }
+    char first[16];
+    snprintf(first, sizeof(first), "FIRST %d", kWinningScore);
+    ui::shadowText(first, 120, 7, 1, white);
 
     // Death: red drifts up the screen and the respawn countdown fills.
     if (me.dead > 0 && phase_ == arcade::MatchPhase::Playing) {
@@ -1069,6 +1063,8 @@ void MidDiffGame::draw(int local, const arcade::DrawCtx& ctx) {
 
     if (phase_ == arcade::MatchPhase::MatchEnd) {
         ui::matchResult(winner, local, 120, 40, 3);
+    } else if (phase_ == arcade::MatchPhase::RoundEnd && me.dead > 0) {
+        ui::shadowText("YOU DIED", 120, 50, 2, white);
     }
 }
 
@@ -1078,6 +1074,9 @@ void MidDiffGame::sfx(uint32_t ev) {
     const bool blasting = burger.state==BurgerState::Blast;
     if (blasting && !heardBlast_) ev |= BurgerBoom;
     heardBlast_ = blasting;
+    const bool matchEnded = phase_ == arcade::MatchPhase::MatchEnd;
+    const bool justEnded = matchEnded && !heardMatchEnd_;
+    heardMatchEnd_ = matchEnded;
     using sound::Note;
     static const uint8_t shot[] = {
 #include "awp_pcm.inc"
@@ -1093,7 +1092,8 @@ void MidDiffGame::sfx(uint32_t ev) {
     if (ev & myShot) sound::playSample(shot, sizeof(shot), 12000, false);
     if (ev & theirShot) sound::playSample(shot, sizeof(shot), 10600, true);
     const uint16_t delay = ev & (myShot | theirShot) ? 75 : 0;
-    if ((ev & (DieP0 | DieP1)) && phase_ == arcade::MatchPhase::MatchEnd) sound::play(winner == me ? finish : lose, 3, 5, delay);
+    if (justEnded && winner < 0) sound::play(ping, 2, 5, delay);
+    else if (justEnded) sound::play(winner == me ? finish : lose, 3, 5, delay);
     else if (ev & iDied) sound::play(die, 3, 4, delay);
     else if (ev & iWasHit) sound::play(hurt, 2, 4, delay);
     else if (ev & theyDied) sound::play(head, 3, 4, delay);

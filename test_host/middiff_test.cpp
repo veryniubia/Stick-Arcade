@@ -533,12 +533,14 @@ static void matchFlow() {
         CHECK(g.score[0] == k && (ev & G::DieP1));
         if (k < G::kWinningScore) CHECK(g.phase() == arcade::MatchPhase::Playing && g.winner == -1);
     }
-    CHECK(g.phase() == arcade::MatchPhase::MatchEnd && g.winner == 0 && g.idle(0));
+    CHECK(g.phase() == arcade::MatchPhase::RoundEnd && g.winner == -1 && g.idle(0));
+    run(g, p, 121);
+    CHECK(g.phase() == arcade::MatchPhase::MatchEnd && g.winner == 0);
     const uint8_t s0 = g.score[0];
     quiet(p[0]);
     run(g, p, 200);
     CHECK(g.phase() == arcade::MatchPhase::MatchEnd && g.score[0] == s0 && g.players[1].dead > 0);
-    // A tie at 5 does not end the game; the next point does.
+    // Simultaneous match points resolve as a draw after settlement.
     G t = duel();
     t.score[0] = t.score[1] = 4;
     PadInput pt[2] = {};
@@ -546,15 +548,35 @@ static void matchFlow() {
     aimHead(pt[1], t, 1);
     fire(pt[0]); fire(pt[1]);
     t.step(tick, pt);
-    CHECK(t.score[0] == 5 && t.score[1] == 5 && t.phase() == arcade::MatchPhase::Playing && t.winner == -1);
-    for (int i = 0; i < 100 && (t.players[0].dead > 0 || t.players[1].dead > 0); ++i) t.step(tick, pt);
-    ready(t);
-    place(t, 0, 0, 8.5f);
-    place(t, 1, 0, 8.5f);
+    CHECK(t.score[0] == 5 && t.score[1] == 5 && t.phase() == arcade::MatchPhase::RoundEnd && t.winner == -1);
+    run(t, pt, 121);
+    CHECK(t.score[0] == 5 && t.score[1] == 5 && t.phase() == arcade::MatchPhase::MatchEnd && t.winner == -1);
+
+    // A pre-existing flying burger can still turn a 5:4 into a draw.
+    t = duel();
+    t.score[0] = t.score[1] = 4;
+    t.burger.state = G::BurgerState::Flying;
+    t.burger.owner = 1;
+    t.burger.timer = G::kBurgerFuse;
+    t.burger.x = t.players[0].x;
+    t.burger.y = .3f;
+    t.burger.z = t.players[0].z;
+    pt[0] = pt[1] = PadInput{};
     aimHead(pt[0], t, 0);
     fire(pt[0]);
     t.step(tick, pt);
-    CHECK(t.score[0] == 6 && t.phase() == arcade::MatchPhase::MatchEnd && t.winner == 0);
+    CHECK(t.phase() == arcade::MatchPhase::RoundEnd && t.score[0] == 5 && t.score[1] == 4);
+    arcade::Writer provisional;
+    t.encode(provisional);
+    G client = fresh(arcade::Mode::Client);
+    arcade::Reader buffer(provisional.buf, provisional.n);
+    CHECK(client.decode(buffer) && client.phase() == arcade::MatchPhase::RoundEnd);
+    run(t, pt, 121);
+    CHECK(t.phase() == arcade::MatchPhase::MatchEnd && t.score[1] == 5 && t.winner == -1);
+    arcade::Writer final;
+    t.encode(final);
+    arcade::Reader result(final.buf, final.n);
+    CHECK(client.decode(result) && client.phase() == arcade::MatchPhase::MatchEnd && client.winner == -1);
     // A rematch swaps the sides: player 0 becomes team 1 and moves to the +z half, and the scores start again.
     CHECK(g.team(0) == 0 && g.team(1) == 1);
     g.begin(arcade::Mode::Host, 99);
@@ -576,13 +598,10 @@ static void matchFlow() {
     CHECK(g.team(0) == 0);
 }
 
-static void soloPractice() {
-    bool seen[2] = {};
-    for (uint32_t seed = 0; seed < 16; ++seed) seen[fresh(arcade::Mode::Solo, seed).team(0)] = true;
-    CHECK(seen[0] && seen[1]);  // the team is random
+static void soloMatch() {
     G g = fresh(arcade::Mode::Solo, 42);
     PadInput p[2] = {};
-    CHECK(g.solo);
+    CHECK(g.solo && g.team(0) == 0);
     place(g, 0, 0, 8.5f);
     place(g, 1, 0, 8.5f);
     // The target never moves, shoots or jumps; the player is never hurt; nothing times out.
@@ -593,30 +612,31 @@ static void soloPractice() {
     p[1].aCount = 5; p[1].stickX = 100; p[1].jumpCount = 3;
     run(g, p, 30);
     CHECK(g.players[1].x == 0 && g.players[1].jumpT == 0 && g.score[1] == 0);
-    // Kills pile up without ending the practice; the target comes back in plain sight of the player.
+    // The passive player respawns normally until match point.
     p[1] = PadInput();
     g.prime(p);
-    int distinct = 0;
-    float lastX = -99, lastZ = -99;
-    for (int k = 1; k <= 14; ++k) {
+    for (int k = 1; k <= G::kWinningScore; ++k) {
         ready(g);
+        place(g, 0, 0, 8.5f);
+        place(g, 1, 0, 8.5f);
         g.players[1].hp = G::kMaxHp;
         aimHead(p[0], g, 0);
         fire(p[0]);
         g.step(tick, p);
-        CHECK(g.score[0] == k && g.phase() == arcade::MatchPhase::Playing);
+        CHECK(g.score[0] == k);
+        if (k == G::kWinningScore) break;
+        CHECK(g.phase() == arcade::MatchPhase::Playing);
         quiet(p[0]);
         for (int i = 0; i < 100 && g.players[1].dead > 0; ++i) g.step(tick, p);
         const auto& tg = g.players[1];
         CHECK(tg.dead == 0 && tg.hp == G::kMaxHp && tg.invuln > 1.0f);
-        CHECK(g.segmentClear(g.players[0].x, G::kEye, g.players[0].z, tg.x, G::kStandHeight - 0.2f, tg.z));
         CHECK(depthOf(g, 1) >= G::kNearZ && depthOf(g, 1) <= G::kFarZ && !G::blockedAt(tg.x, tg.z, G::kCollideRadius));
-        if (std::fabs(tg.x - lastX) > 0.3f || std::fabs(tg.z - lastZ) > 0.3f) ++distinct;
-        lastX = tg.x; lastZ = tg.z;
     }
-    CHECK(distinct >= 10);
-    CHECK(g.score[0] == 14 && g.winner == -1);
-    CHECK(g.players[0].z * g.players[1].z < 0);  // the target is on the other side
+    CHECK(g.phase() == arcade::MatchPhase::RoundEnd);
+    run(g, p, 121);
+    CHECK(g.score[0] == 5 && g.winner == 0 && g.phase() == arcade::MatchPhase::MatchEnd);
+    g.begin(arcade::Mode::Solo, 43);
+    CHECK(g.team(0) == 1 && g.score[0] == 0);
 }
 
 static void inputsAndPrime() {
@@ -828,7 +848,8 @@ static void burgers() {
     g=duel();p[0]=p[1]=PadInput();g.score[0]=4;
     g.burger.state=G::BurgerState::Flying;g.burger.timer=.001f;
     g.burger.x=0;g.burger.y=.3f;g.burger.z=8;
-    g.step(tick,p);CHECK(g.phase()==arcade::MatchPhase::MatchEnd && g.winner==0);
+    g.step(tick,p);CHECK(g.phase()==arcade::MatchPhase::RoundEnd && g.winner==-1);
+    run(g,p,121);CHECK(g.phase()==arcade::MatchPhase::MatchEnd && g.winner==0);
     // Every visible lifecycle state survives replication.
     for(int state=0;state<=4;++state) {
         g=duel();g.burger.state=static_cast<G::BurgerState>(state);g.burger.timer=.2f;
@@ -848,7 +869,7 @@ int main() {
     gate();
     lifeAndDeath();
     matchFlow();
-    soloPractice();
+    soloMatch();
     inputsAndPrime();
     codec();
     puts(failures ? "FAILURES" : "ALL PASSED");

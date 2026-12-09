@@ -14,14 +14,13 @@ const SamuraiDuelGame::Platform SamuraiDuelGame::platforms[3] = {
 };
 
 void SamuraiDuelGame::begin(arcade::Mode mode, uint32_t s) {
-    const bool rematch = mode == arcade::Mode::Host && mode_ == arcade::Mode::Host &&
+    const bool rematch = mode != arcade::Mode::Client && mode_ == mode &&
                          phase_ == arcade::MatchPhase::MatchEnd;
     mode_ = mode; solo = mode == arcade::Mode::Solo;
     seed = s;
     burgerRandom_ = s;
     boostRounds[0] = boostRounds[1] = 0;
-    // Use separate random bits for the starting side and solo loadout.
-    swordPlayer = solo ? (seed >> 1) & 1 : rematch ? 1 - swordPlayer : 0;
+    swordPlayer = rematch ? 1 - swordPlayer : 0;
     score[0] = score[1] = 0; winner = -1; elapsed = 0;
     for (int i = 0; i < 2; ++i) {
         lastA_[i] = lastB_[i] = 0; heldA_[i] = heldB_[i] = false;
@@ -158,7 +157,7 @@ uint32_t SamuraiDuelGame::damage(int victim, int direction) {
     f.jumpBuffer = 0; f.down = true; f.downTime = 0; f.fallDirection = int8_t(direction);
     f.shotFx = f.parryFx = 0;
     if (!isSword(victim)) shotsLeft_ = 0;
-    if (score[1-victim] != UINT32_MAX) ++score[1-victim];
+    if (score[1-victim] < kWinningScore) ++score[1-victim];
     sparkX = f.x; sparkY = f.y - 8; spark = .20f; hitStop = .045f;
     return Hurt | finishRound(1-victim);
 }
@@ -213,7 +212,7 @@ uint32_t SamuraiDuelGame::step(float dt, const PadInput in[2]) {
     }
     if (phase_ == arcade::MatchPhase::Playing && roundTime >= 45) events |= finishRound(-1);
     if (phase_ == arcade::MatchPhase::RoundEnd && phaseTimer <= 0) {
-        if (!solo && (score[0] >= kWinningScore || score[1] >= kWinningScore)) {
+        if (score[0] >= kWinningScore || score[1] >= kWinningScore) {
             winner = score[0] == score[1] ? -1 : score[0] > score[1] ? 0 : 1;
             phase_ = arcade::MatchPhase::MatchEnd;
             events |= Finish;
@@ -262,7 +261,7 @@ bool SamuraiDuelGame::decode(arcade::Reader& r) {
         n.roundTime > 45.06f || n.phaseTimer > kRoundPause+.001f || n.spark > .204f || n.hitStop > .048f ||
         n.sparkX < -16 || n.sparkX > kWorldWidth+16 || n.sparkY < 0 || n.sparkY > kFloor) return false;
     n.phase_ = arcade::MatchPhase(phase);
-    const bool target = !n.solo && (n.score[0] == kWinningScore || n.score[1] == kWinningScore);
+    const bool target = n.score[0] >= kWinningScore || n.score[1] >= kWinningScore;
     const int expected = n.score[0] == n.score[1] ? -1 : n.score[0] > n.score[1] ? 0 : 1;
     if ((phase == 2 && (!target || n.winner != expected || n.phaseTimer != 0)) ||
         (phase != 2 && n.winner != -1) ||
@@ -318,11 +317,12 @@ bool SamuraiDuelGame::debugKey(char key) {
             pads[i].aCount=lastA_[i];pads[i].bCount=lastB_[i];
             pads[i].a=heldA_[i];pads[i].b=heldB_[i];
         }
-        begin(arcade::Mode::Solo,key=='2' ? 2:0);prime(pads);
+        begin(arcade::Mode::Solo, 0);prime(pads);
+        swordPlayer = key == '2' ? 1 : 0;
         fighters[0].x=84;fighters[1].x=230;
         burgerActive=false;
         if(key=='3' || key=='4') {
-            if(key=='4') { solo=false;score[0]=score[1]=kWinningScore-1; }
+            if(key=='4') score[0]=score[1]=kWinningScore-1;
             for(int owner=0;owner<2;++owner) {
                 auto& b=bullets[owner];b.active=true;b.owner=uint8_t(owner);
                 b.direction=owner==0 ? 1:-1;b.reflected=isSword(owner);
@@ -343,7 +343,7 @@ bool SamuraiDuelGame::debugKey(char key) {
     }
     if (key == 'c') { startRound(); return true; }
     if (key == 'h') { damage(1, 1); return true; }
-    if (key == 'w' && !solo && phase_ == arcade::MatchPhase::Playing) {
+    if (key == 'w' && phase_ == arcade::MatchPhase::Playing) {
         score[0] = kWinningScore-1; damage(1, 1); return true;
     }
     return false;

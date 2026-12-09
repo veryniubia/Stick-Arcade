@@ -19,7 +19,6 @@ enum class Mode : uint8_t {
 enum class MatchPhase : uint8_t { Playing, RoundEnd, MatchEnd };
 
 struct DrawCtx {
-    bool solo = false;
     uint32_t nowMs = 0;
     bool scoped = false;
     float countdownLeft = 0; // seconds until the online starting signal

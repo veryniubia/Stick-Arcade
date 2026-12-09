@@ -54,18 +54,15 @@ int main(int argc,char** argv) {
     g.fighters[1].action=.10f;g.draw(1,ctx);save("air_shot");
     g.phase_=arcade::MatchPhase::RoundEnd;g.score[0]=1;g.roundWinner=0;g.phaseTimer=g.kRoundPause;g.draw(0,ctx);save("point");
     g.phase_=arcade::MatchPhase::MatchEnd;g.score[0]=5;g.winner=g.roundWinner=0;g.draw(0,ctx);save("match_end");
-    g.begin(arcade::Mode::Solo,123);g.score[0]=260;ctx.solo=true;g.draw(0,ctx);
-    // Include the platform's solo badge to verify reserved HUD space.
-    canvas.fillRect(0,0,240,3,platform::rgb(255,150,40));
-    canvas.fillRect(5,5,29,11,platform::rgb(255,150,40));ui::shadowText("SOLO",19,11,1,0);
+    g.begin(arcade::Mode::Solo,123);g.score[0]=3;g.draw(0,ctx);
     save("solo");
-    ctx.solo=false;g.begin(arcade::Mode::Host,123);g.draw(1,ctx);
+    g.begin(arcade::Mode::Host,123);g.draw(1,ctx);
     ui::shadowText("PING 24",215,10,1,65535);save("online_ping");
     samuraiduel_view::drawLobby(1200);save("lobby");
     canvas.fillRect(0,0,240,135,0);samuraiduel_view::drawCard(60,28,120,78,1200);save("card");
     // Real step-by-step actions, not poses substituted into an illustrative mockup.
     for(int role=0;role<2;++role) {
-        g.begin(arcade::Mode::Solo,role ? 2:0);p[0]=p[1]=PadInput();
+        g.begin(arcade::Mode::Solo,0);g.swordPlayer=role;p[0]=p[1]=PadInput();
         g.fighters[0].x=84;g.fighters[1].x=260;
         g.burgerX=84;g.burgerY=SamuraiDuelGame::kFloor-9;
         const char* name=role ? "gun":"thrust";

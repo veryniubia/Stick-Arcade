@@ -752,7 +752,7 @@ static void testBumperOverNetwork(float loss, int latency, int jitter) {
 static void testBumperWireIsolation() {
     for(int variant=0;variant<2;++variant){
         arcade::GameInfo incompatible=kBumperDuelInfo;
-        if(variant==0)incompatible.wireId=3;else incompatible.protoVer=4;  // previous fixed-reference sumo without items
+        if(variant==0)incompatible.wireId=3;else --incompatible.protoVer;
         Link l;auto& a=l.add(kClient,0,&incompatible);auto& b=l.add(kHost,0,&kBumperDuelInfo);
         l.run(10000);CHECK(a.s.status()==Status::Searching&&b.s.status()==Status::Searching);
         CHECK(!a.s.peerNearby(l.now)&&!b.s.peerNearby(l.now));
@@ -894,9 +894,10 @@ static void testMidDiffOverNetwork(float loss, int latency, int jitter) {
         CHECK(l.runUntil(3000,[&]{return midOf(c).score[1]==k+1;}));
         CHECK(midOf(h).players[0].dead>0 || k==MidDiffGame::kWinningScore-1 || midOf(h).players[0].hp==0);
     }
-    CHECK(l.runUntil(1500,[&]{return midOf(c).phase()==arcade::MatchPhase::MatchEnd;}));
+    CHECK(midOf(c).phase()==arcade::MatchPhase::RoundEnd);
+    CHECK(l.runUntil(3500,[&]{return midOf(c).phase()==arcade::MatchPhase::MatchEnd;}));
     l.run(700);arcade::Writer a,b;midOf(h).encode(a);midOf(c).encode(b);
-    // The gate keeps moving after the match (scenery), so the host is a little ahead of the client there: skip its 3 bytes.
+    // The gate is scenery after the match, so its snapshot can be a few frames behind.
     CHECK(a.n==b.n && memcmp(a.buf,b.buf,24)==0 && memcmp(a.buf+27,b.buf+27,a.n-27)==0 && l.maxLen<=250);
     CHECK(midOf(c).winner==1 && midOf(h).winner==1);
     // Rematch: sides swap and the scores start again on both devices.
@@ -914,7 +915,7 @@ static void testMidDiffOverNetwork(float loss, int latency, int jitter) {
     c.s.leave();CHECK(l.runUntil(1000,[&]{return h.s.status()==Status::PeerLeft;}));
     for(int variant=0;variant<2;++variant) {
         Link isolated;arcade::GameInfo info=kMidDiffInfo;
-        if(variant)++info.protoVer;else info.wireId=kSamuraiDuelInfo.wireId;
+        if(variant)--info.protoVer;else info.wireId=kSamuraiDuelInfo.wireId;
         auto& x=isolated.add(kClient,0,&info);auto& y=isolated.add(kHost,0,&kMidDiffInfo);
         isolated.run(6000);CHECK(x.s.status()==Status::Searching && y.s.status()==Status::Searching);
     }

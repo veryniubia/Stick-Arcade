@@ -37,7 +37,7 @@ public:
     static constexpr float kYawLimit = pad::kLookYawLimit, kPitchLimit = pad::kLookPitchLimit;
 
     // A kill scores a point; the dead respawn at random after kRespawnTime and cannot be hurt for kSpawnInvuln
-    // (firing ends that early). First to kWinningScore with a lead wins; there are no rounds.
+    // (firing ends that early). At match point, leave enough time for an already-thrown burger to explode.
     static constexpr float kRespawnTime = 1.5f, kSpawnInvuln = 1.5f;
     static constexpr int kWinningScore = 5;
 
@@ -61,7 +61,7 @@ public:
     enum Event : uint32_t {
         ShotP0 = 1, ShotP1 = 2,    // a shot was fired
         HurtP0 = 4, HurtP1 = 8,    // that player took damage
-        DieP0 = 16, DieP1 = 32,    // that player died (with phase MatchEnd it was the last point)
+        DieP0 = 16, DieP1 = 32,
         Headshot = 64,             // accompanies HurtP0/HurtP1
         BurgerGet = 256, BurgerThrow = 512, BurgerBoom = 1024, BurgerTick = 2048,
         GateMove = 128,            // the gate is about to move
@@ -148,6 +148,8 @@ public:
 
 private:
     bool heardBlast_ = false;
+    bool heardMatchEnd_ = false;
+    float settle_ = 0;
     arcade::Mode mode_ = arcade::Mode::Solo;
     uint8_t lastA_[2] = {}, lastJump_[2] = {};
     float fireBuffer_[2] = {};

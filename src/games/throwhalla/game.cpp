@@ -116,9 +116,8 @@ void Game::begin(GameMode m, uint32_t seed) {
         players[i].feetY = platformY(i);
     }
     players[0].item = randomItem();
-    players[1].item = (m == GameMode::Versus) ? randomItem() : ItemType::None;
+    players[1].item = randomItem();
     startRound(false);
-    if (m == GameMode::Solo) players[1].itemUsed = true;  // the dummy never throws
 }
 
 float Game::turnLeft() const {
@@ -177,7 +176,7 @@ void Game::spawnPowerups() {
 }
 
 void Game::collectPowerups(Projectile& p) {
-    if (!world.powerups || phase != Phase::Playing || p.exploding) return;
+    if (!world.powerups || p.exploding) return;
     for (auto& item : powerups) {
         if (item.type == PowerupType::None) continue;
         const float dx = p.x - item.x, dy = p.y - item.y;
@@ -212,29 +211,17 @@ void Game::collectPowerups(Projectile& p) {
 }
 
 bool Game::isDraw() const {
-    return mode == GameMode::Versus && phase != Phase::Playing &&
-           players[0].score >= cfg::WIN_SCORE && players[1].score >= cfg::WIN_SCORE;
+    return phase == Phase::MatchEnd && players[0].score == players[1].score;
 }
 
 int Game::matchLoser() const {
-    if (mode != GameMode::Versus) return -1;
-    if (phase == Phase::MatchEnd) return winner >= 0 ? 1 - winner : -1;
-    if (phase == Phase::RoundEnd) {
-        const int s0 = players[0].score;
-        const int s1 = players[1].score;
-        if ((s0 >= cfg::WIN_SCORE || s1 >= cfg::WIN_SCORE) && s0 != s1) return s0 > s1 ? 1 : 0;
-    }
-    return -1;
+    return phase == Phase::MatchEnd && winner >= 0 ? 1 - winner : -1;
 }
 
 void Game::refreshItems() {
     for (auto& p : players) {
         p.item = randomItem();
         p.itemUsed = false;
-    }
-    if (mode == GameMode::Solo) {
-        players[1].item = ItemType::None;
-        players[1].itemUsed = true;
     }
     ev_ |= EV_REFRESH;
 }
@@ -325,7 +312,6 @@ void Game::detonate(Projectile& p) {
 }
 
 void Game::checkHits(Projectile& p) {
-    if (phase != Phase::Playing) return;  // damage after the round is settled does not count
     for (int i = 0; i < 2; ++i) {
         Player& pl = players[i];
         const uint8_t source = static_cast<uint8_t>(1u << p.owner);
@@ -344,10 +330,8 @@ void Game::checkHits(Projectile& p) {
         p.hitPlayers |= static_cast<uint8_t>(1u << i);
         ++pl.hitSerial;
         pl.hitFlash = 1.0f;
-        if (mode == GameMode::Versus || i == 1) {
-            Player& scorer = players[1 - i];
-            if (mode == GameMode::Solo || scorer.score < cfg::WIN_SCORE) ++scorer.score;
-        }
+        Player& scorer = players[1 - i];
+        if (scorer.score < cfg::WIN_SCORE) ++scorer.score;
         pl.charging = false;
         ev_ |= EV_HIT;
         if (!p.exploding) {
@@ -573,7 +557,8 @@ uint32_t Game::update(float dt, const PlayerInput in[2]) {
     if (phase == Phase::MatchEnd) return 0;
 
     time_ += dt;
-    for (int i = 0; i < 2; ++i) updatePlayer(i, in[i], dt);
+    updatePlayer(0, in[0], dt);
+    updatePlayer(1, mode == GameMode::Solo ? PlayerInput{} : in[1], dt);
     // Bound travel to two pixels per substep, including fast head-on knives.
     float maxSpeed = 0.0f;
     float maxAccelScale = 1.0f;
@@ -597,26 +582,23 @@ uint32_t Game::update(float dt, const PlayerInput in[2]) {
     }
 
     if (phase == Phase::Playing) {
-        if (mode == GameMode::Versus) {
-            turnTimer += dt;
-            if (turnTimer >= cfg::TURN_TIMEOUT_SEC) {
-                for (auto& p : players) {
-                    if (p.itemUsed) continue;
-                    p.itemUsed = true;
-                    p.charging = false;
-                }
+        turnTimer += dt;
+        if (turnTimer >= cfg::TURN_TIMEOUT_SEC) {
+            for (auto& p : players) {
+                if (p.itemUsed) continue;
+                p.itemUsed = true;
+                p.charging = false;
             }
         }
         const bool allThrown = players[0].itemUsed && players[1].itemUsed;
-        const bool won = mode == GameMode::Versus &&
-                         (players[0].score >= cfg::WIN_SCORE || players[1].score >= cfg::WIN_SCORE);
+        const bool won = players[0].score >= cfg::WIN_SCORE || players[1].score >= cfg::WIN_SCORE;
         if (won || (allThrown && !anyProjectile())) finishRound();
     } else if (phase == Phase::RoundEnd) {
         phaseTimer -= dt;
         if (phaseTimer <= 0.0f) {
             const int s0 = players[0].score;
             const int s1 = players[1].score;
-            if (mode == GameMode::Versus && (s0 >= cfg::WIN_SCORE || s1 >= cfg::WIN_SCORE)) {
+            if (s0 >= cfg::WIN_SCORE || s1 >= cfg::WIN_SCORE) {
                 winner = s0 == s1 ? -1 : (s0 > s1 ? 0 : 1);
                 phase = Phase::MatchEnd;
                 ev_ |= EV_WIN;

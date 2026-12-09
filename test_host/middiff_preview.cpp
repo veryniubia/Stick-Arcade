@@ -92,11 +92,8 @@ int main(int argc,char** argv) {
     g.players[0].invuln=.9f;g.draw(0,ctx);save("protected");
     g=fresh();g.score[0]=3;g.score[1]=4;place(g,0,0,8.5f);g.draw(0,ctx);save("score");
     g.phase_=arcade::MatchPhase::MatchEnd;g.score[0]=5;g.winner=0;g.draw(0,ctx);save("match_end");
-    g=fresh(arcade::Mode::Solo);g.score[0]=12;ctx.solo=true;g.draw(0,ctx);
-    canvas.fillRect(0,0,240,3,platform::rgb(255,150,40));
-    canvas.fillRect(5,5,29,11,platform::rgb(255,150,40));ui::shadowText("SOLO",19,11,1,0);
+    g=fresh(arcade::Mode::Solo);g.score[0]=3;g.draw(0,ctx);
     save("solo");
-    ctx.solo=false;
     middiff_view::drawLobby(1200);save("lobby");
     for(int k=0;k<3;++k){canvas.fillRect(0,0,240,135,0);middiff_view::drawCard(60,28,120,78,600+k*1100);save(("card"+std::to_string(k)).c_str());}
     g=fresh();place(g,0,0,8.5f);place(g,1,0,8.5f);

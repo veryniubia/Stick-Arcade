@@ -65,7 +65,7 @@ bool hitBox(const float o[3], const float d[3], const float lo[3], const float h
 
 }  // namespace
 
-const arcade::GameInfo kMidDiffInfo = {"middiff", 6, 5, sizeof(MidDiffGame), 0, create, 2, false, true, true};
+const arcade::GameInfo kMidDiffInfo = {"middiff", 6, 6, sizeof(MidDiffGame), 0, create, 2, false, true, true};
 
 using K = MidDiffGame::Kind;
 // Mid wall (0..10): a doorway on each side of the centre arch, 4 m high, doorways 2.9 m. Left doorway: iron lift gate.
@@ -128,17 +128,17 @@ float MidDiffGame::random01() {
 }
 
 void MidDiffGame::begin(arcade::Mode mode, uint32_t s) {
-    const bool rematch = mode == arcade::Mode::Host && mode_ == arcade::Mode::Host && phase_ == arcade::MatchPhase::MatchEnd;
+    const bool rematch = mode != arcade::Mode::Client && mode_ == mode && phase_ == arcade::MatchPhase::MatchEnd;
     mode_ = mode;
     heardBlast_ = false;
+    heardMatchEnd_ = false;
     solo = mode == arcade::Mode::Solo;
     seed = s;
     rng_ = s ? s : 1;
-    // Teams swap on every rematch; a solo run starts on a random team.
-    swap_ = solo ? static_cast<uint8_t>((s >> 1) & 1) : rematch ? static_cast<uint8_t>(swap_ ^ 1) : 0;
+    swap_ = rematch ? static_cast<uint8_t>(swap_ ^ 1) : 0;
     score[0] = score[1] = 0;
     winner = -1;
-    elapsed = 0;
+    elapsed = settle_ = 0;
     haveLocal_ = false;
     for (int i = 0; i < 2; ++i) { lastA_[i] = lastJump_[i] = 0; fireBuffer_[i] = 0; }
     players[0] = Player();
@@ -159,8 +159,7 @@ void MidDiffGame::prime(const PadInput p[2]) {
     }
 }
 
-// Random spot in the team's own half that is clear of the covers. The solo target also has to be in plain sight of
-// the player, so practice is never spent hunting for it behind a wall.
+// Random spot in the team's own half that is clear of the covers.
 void MidDiffGame::respawn(int i) {
     if (burger.state != BurgerState::Flying && burger.state != BurgerState::Blast) {
         burger = Burger();
@@ -172,8 +171,6 @@ void MidDiffGame::respawn(int i) {
         const float x = randomBetween(-kHalfWidth, kHalfWidth);
         const float z = side * randomBetween(kNearZ + 0.4f, kFarZ);
         if (blockedAt(x, z, kCollideRadius + 0.25f)) continue;
-        if (solo && i == 1 &&
-            !segmentClear(players[0].x, kEye + jumpHeight(players[0]), players[0].z, x, kStandHeight - 0.2f, z)) continue;
         px = x;
         pz = z;
         break;
@@ -377,7 +374,7 @@ uint32_t MidDiffGame::kill(int victim, int killer, bool head) {
     v.jumpT = 0;
     v.hurt = 0.35f;
     fireBuffer_[victim] = 0;
-    if (score[killer] < 255) ++score[killer];
+    if (score[killer] < kWinningScore) ++score[killer];
     return victim ? DieP1 : DieP0;
 }
 
@@ -430,6 +427,7 @@ uint32_t MidDiffGame::resolveShots(const bool fired[2]) {
 }
 
 uint32_t MidDiffGame::step(float dt, const PadInput in[2]) {
+    if (!std::isfinite(dt) || dt <= 0) return 0;
     for (auto& p : players) {
         decay(p.flash, dt);
         decay(p.hurt, dt);
@@ -438,6 +436,15 @@ uint32_t MidDiffGame::step(float dt, const PadInput in[2]) {
     uint32_t events = updateGate(dt);
     if (phase_ == arcade::MatchPhase::MatchEnd) return events;
     elapsed += dt;
+    if (phase_ == arcade::MatchPhase::RoundEnd) {
+        if (burger.state == BurgerState::Flying || burger.state == BurgerState::Blast) events |= updateBurger(dt);
+        settle_ -= dt;
+        if (settle_ <= 0) {
+            winner = score[0] == score[1] ? -1 : score[0] > score[1] ? 0 : 1;
+            phase_ = arcade::MatchPhase::MatchEnd;
+        }
+        return events;
+    }
     const PadInput none = PadInput();
     const PadInput* pads[2] = {&in[0], solo ? &none : &in[1]};
     for (int i = 0; i < 2; ++i) updateLife(i, dt);
@@ -447,12 +454,10 @@ uint32_t MidDiffGame::step(float dt, const PadInput in[2]) {
     // Do not let a blast victim fire on the same frame.
     for (int i = 0; i < 2; ++i) if (players[i].dead > 0) fired[i] = false;
     events |= resolveShots(fired);
-    if (!solo) {
-        const int top = std::max(score[0], score[1]);
-        if (top >= kWinningScore && score[0] != score[1]) {
-            phase_ = arcade::MatchPhase::MatchEnd;
-            winner = score[0] > score[1] ? 0 : 1;
-        }
+    if (std::max(score[0], score[1]) >= kWinningScore) {
+        // No new shots or respawns during settlement. A flying burger keeps its full fuse.
+        settle_ = kBurgerFuse;
+        phase_ = arcade::MatchPhase::RoundEnd;
     }
     return events;
 }
@@ -611,13 +616,14 @@ bool MidDiffGame::decode(arcade::Reader& r) {
     const uint8_t gateState = r.u8();
     n.gate.pos = r.u8() / 255.0f;
     n.gate.timer = r.u8() / 20.0f;
-    if ((phase != 0 && phase != 2) || soloFlag > 1 || n.swap_ > 1 || gateState > 3 || n.winner < -1 || n.winner > 1 ||
+    if (phase > 2 || soloFlag > 1 || n.swap_ > 1 || gateState > 3 || n.winner < -1 || n.winner > 1 ||
         !std::isfinite(n.elapsed) || n.elapsed < 0) return false;
     n.gate.state = static_cast<GateState>(gateState);
     n.phase_ = static_cast<arcade::MatchPhase>(phase);
     const int top = std::max(n.score[0], n.score[1]);
-    const bool over = !n.solo && top >= kWinningScore && n.score[0] != n.score[1];
-    if (over != (phase == 2) || (over && n.winner != (n.score[0] > n.score[1] ? 0 : 1)) || (!over && n.winner != -1)) return false;
+    const int expected = n.score[0] == n.score[1] ? -1 : n.score[0] > n.score[1] ? 0 : 1;
+    if (top > kWinningScore || (top == kWinningScore) != (phase != 0) ||
+        n.winner != (phase == 2 ? expected : -1)) return false;
     for (int i = 0; i < 2; ++i) {
         Player& p = n.players[i];
         p.x = r.i16() / 1024.0f;

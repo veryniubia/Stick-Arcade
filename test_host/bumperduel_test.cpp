@@ -64,10 +64,19 @@ static void hazards(){
  g=fresh();g.cars[0].x=121;g.cars[0].y=120;run(g,1);CHECK(g.score[1]==0);
  p[0].b=true;++p[0].bCount;run(g,9);CHECK(g.score[1]==1);
  g=fresh();g.cars[0].x=17;g.cars[0].y=35;run(g,1);CHECK(g.score[1]==1); // diagonal cage edge
- g=fresh();g.fixture('y');run(g,1);CHECK(g.score[0]==5 && g.score[1]==5 && g.winner==-1 && g.phase()==arcade::MatchPhase::MatchEnd);
+ g=fresh();g.fixture('y');run(g,1);CHECK(g.score[0]==5 && g.score[1]==5 && g.winner==-1 && g.phase()==arcade::MatchPhase::RoundEnd);
+ run(g,95);CHECK(g.phase()==arcade::MatchPhase::MatchEnd && g.winner==-1);
  float t=g.elapsed;run(g,20);CHECK(g.elapsed==t);g.settleScores(3);CHECK(g.score[0]==5 && g.score[1]==5);
- g=fresh();g.fixture('w');run(g,1);CHECK(g.winner==0 && g.score[0]==5);
- g=fresh();g.score[1]=4;g.cars[0].x=9;g.cars[0].y=120;run(g,1);CHECK(g.winner==1);
+ g=fresh();g.fixture('w');run(g,1);CHECK(g.score[0]==5 && g.phase()==arcade::MatchPhase::RoundEnd);
+ run(g,95);CHECK(g.winner==0 && g.phase()==arcade::MatchPhase::MatchEnd);
+ g=fresh();g.score[1]=4;g.cars[0].x=9;g.cars[0].y=120;run(g,95);CHECK(g.winner==1);
+ // A body already recoiling toward the opposite spikes can still even the score.
+ g=fresh();g.fixture('w');g.score[1]=4;
+ g.cars[0].x=20;g.cars[0].y=120;g.cars[0].vx=-80;g.cars[0].recoil=.5f;
+ run(g,1);CHECK(g.score[1]==4 && g.phase()==arcade::MatchPhase::RoundEnd);
+ p[1].b=true;++p[1].bCount;run(g,30);
+ CHECK(g.score[1]==5 && g.phase()==arcade::MatchPhase::RoundEnd && g.cars[1].pulse==0);
+ run(g,65);CHECK(g.phase()==arcade::MatchPhase::MatchEnd && g.winner==-1);
 }
 static void stability(){
  for(int n=0;n<80;++n){
@@ -148,6 +157,6 @@ static void codec(){
  arcade::Writer bad=w;float nan=std::numeric_limits<float>::quiet_NaN();memcpy(bad.buf+7,&nan,4);arcade::Reader nr(bad.buf,bad.n);CHECK(!c.decode(nr));
  bad=w;bad.u8(0);arcade::Reader extra(bad.buf,bad.n);CHECK(!c.decode(extra));
  float t=c.elapsed;run(c,10);CHECK(c.elapsed==t);
- CHECK(kBumperDuelInfo.wireId==4 && kBumperDuelInfo.protoVer==5 && kBumperDuelInfo.portrait);
+ CHECK(kBumperDuelInfo.wireId==4 && kBumperDuelInfo.protoVer==6 && kBumperDuelInfo.portrait);
 }
 int main(){controls();attacks();hazards();pickups();stability();codec();printf("BUMPER: %d checks, %d failures\n",checks,failures);return failures?1:0;}

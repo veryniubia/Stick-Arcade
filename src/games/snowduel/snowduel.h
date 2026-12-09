@@ -70,6 +70,7 @@ private:
     bool heldB_[2] = {};
     bool swapped_ = false;
     float settle_ = 0;
+    bool solo_ = false;
     Vec impactPos;
     uint8_t impactTime = 0, sprayAngle = 0;
     bool heavyImpact = false, shattered = false;

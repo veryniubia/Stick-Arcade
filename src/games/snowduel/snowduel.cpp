@@ -13,6 +13,7 @@ constexpr float kWalk = 58;
 constexpr float kStopMass = 3.9f;
 constexpr uint8_t kSnowTicks = 240;  // four seconds at the platform's fixed 60 Hz
 constexpr float kSettlement = 1.15f;
+constexpr uint16_t kWinningScore = 5;
 
 arcade::IGame* create(void* mem, arcade::Arena&) { return new (mem) Game(); }
 
@@ -94,7 +95,8 @@ void SnowDuelGame::resetRound() {
     phase_ = arcade::MatchPhase::Playing;
 }
 
-void SnowDuelGame::begin(arcade::Mode, uint32_t matchSeed) {
+void SnowDuelGame::begin(arcade::Mode mode, uint32_t matchSeed) {
+    solo_ = mode == arcade::Mode::Solo;
     seed = matchSeed;
     winner = -1;
     swapped_ = false;
@@ -109,8 +111,9 @@ void SnowDuelGame::begin(arcade::Mode, uint32_t matchSeed) {
 
 void SnowDuelGame::prime(const PadInput pads[2]) {
     for (int i = 0; i < 2; ++i) {
-        lastB_[i] = pads[i].bCount;
-        heldB_[i] = pads[i].b;
+        const PadInput pad = solo_ && i == 1 ? PadInput{} : pads[i];
+        lastB_[i] = pad.bCount;
+        heldB_[i] = pad.b;
     }
 }
 
@@ -310,10 +313,11 @@ uint32_t SnowDuelGame::collide() {
     return events;
 }
 
-uint32_t SnowDuelGame::step(float dt, const PadInput pads[2]) {
+uint32_t SnowDuelGame::step(float dt, const PadInput in[2]) {
     using arcade::MatchPhase;
     if (phase_ == MatchPhase::MatchEnd) return 0;
     const bool live = phase_ == MatchPhase::Playing;
+    const PadInput pads[2] = {in[0], solo_ ? PadInput{} : in[1]};
     uint32_t events = 0;
     if (live && roundTicks_ < kRings * kDropTicks) ++roundTicks_;
     for (auto& age : snow) if (age) --age;
@@ -375,11 +379,11 @@ uint32_t SnowDuelGame::step(float dt, const PadInput pads[2]) {
     if (settle_ > 0) return events;
 
     for (int i = 0; i < 2; ++i) {
-        if (players[i ^ 1].out && score[i] < UINT16_MAX) ++score[i];
+        if (players[i ^ 1].out && score[i] < kWinningScore) ++score[i];
     }
     const int leader = score[1] > score[0] ? 1 : 0;
-    if (score[leader] >= 5 && score[0] != score[1]) {
-        winner = leader;
+    if (score[leader] >= kWinningScore) {
+        winner = score[0] == score[1] ? -1 : leader;
         phase_ = MatchPhase::MatchEnd;
         return events | Finish;
     }

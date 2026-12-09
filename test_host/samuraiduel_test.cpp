@@ -162,7 +162,8 @@ static void deterministicSolo() {
     G a, b;
     a.begin(arcade::Mode::Solo, 95);
     b.begin(arcade::Mode::Solo, 95);
-    CHECK(!a.isSword(0));
+    CHECK(a.isSword(0) && b.isSword(0));
+    a.swordPlayer = b.swordPlayer = 1;
     PadInput p[2] = {};
     bool shot=false,jump=false;
     for(int i=0;i<2400;++i) {
@@ -186,8 +187,8 @@ static void soloOpponentHasNoInput() {
     pads[1].aCount = 7;
     pads[1].bCount = 11;
     for (int sword = 0; sword < 2; ++sword) {
-        g.begin(arcade::Mode::Solo, 92 + 2*sword);
-        CHECK(g.swordPlayer == sword);
+        g.begin(arcade::Mode::Solo, 92);
+        g.swordPlayer = sword;
         g.prime(pads);
         const float opponentX = g.fighters[1].x;
         for (int frame = 0; frame < 120; ++frame) {
@@ -204,13 +205,13 @@ static void soloOpponentHasNoInput() {
         CHECK(g.step(tick, pads) == 0);
     }
 }
-static void soloPracticeKeepsScoring() {
+static void soloMatchEndsAndRematches() {
     for (uint32_t seed=0;seed<4;++seed) {
         G g;g.begin(arcade::Mode::Solo,seed);PadInput p[2]={};
         const auto weapon=g.swordPlayer;
         const float playerX=g.fighters[0].x, opponentX=g.fighters[1].x;
-        CHECK(weapon==(seed>>1) && (playerX>opponentX)==bool(seed&1));
-        for(uint32_t point=1;point<=260;++point) {
+        CHECK(weapon==0 && (playerX>opponentX)==bool(seed&1));
+        for(uint32_t point=1;point<=G::kWinningScore;++point) {
             ++p[0].aCount;
             if(g.isSword(0)) g.fighters[0].x=opponentX-15*g.fighters[0].facing;
             uint32_t events=0;
@@ -218,11 +219,15 @@ static void soloPracticeKeepsScoring() {
             CHECK((events&G::Round) && !(events&G::Finish));
             CHECK(g.score[0]==point && g.winner==-1 && g.phase()==arcade::MatchPhase::RoundEnd);
             run(g,p,100);
+            if (point == G::kWinningScore) break;
             CHECK(g.phase()==arcade::MatchPhase::Playing && g.swordPlayer==weapon);
             CHECK(g.fighters[0].x==playerX && g.fighters[1].x==opponentX);
         }
+        CHECK(g.phase()==arcade::MatchPhase::MatchEnd && g.winner==0 && g.score[0]==5);
         arcade::Writer w;g.encode(w);G client;client.begin(arcade::Mode::Client,seed);
         arcade::Reader r(w.buf,w.n);CHECK(client.decode(r) && same(g,client));
+        g.begin(arcade::Mode::Solo,seed);
+        CHECK(g.swordPlayer==1 && g.phase()==arcade::MatchPhase::Playing && g.score[0]==0);
     }
 }
 static void expandedArenaRegression() {
@@ -419,7 +424,7 @@ int main() {
     thrustAndUniversalParry();delayedDeathsAndDraw();
     burgerRoundsAndWeapons();
     movementAndPlatforms();attacksAndInputs();tiltFacing();parryAndDamage();roundsAndWire();deterministicSolo();expandedArenaRegression();
-    soloOpponentHasNoInput();soloPracticeKeepsScoring();firstToFive();
+    soloOpponentHasNoInput();soloMatchEndsAndRematches();firstToFive();
     // Five through nine exchanges cover both parity cases and either match winner.
     for(int winner=0;winner<2;++winner) for(int losses=0;losses<5;++losses) {
         G g=fresh();PadInput p[2]={};

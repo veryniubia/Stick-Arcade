@@ -375,18 +375,13 @@ void SamuraiDuelGame::draw(int local,const arcade::DrawCtx& ctx) {
     }
     // HUD is opaque to keep moonlight and jumping sprites out of the text.
     c.fillRect(0,0,240,14,ink);c.drawFastHLine(0,13,240,mist);
-    if (ctx.solo) {
-        char label[17]; snprintf(label,sizeof(label),"HITS %lu",static_cast<unsigned long>(score[0]));
-        ui::shadowText(label,120,7,1,cyan);
-    } else {
-        for(int i=0;i<2;++i) {
-            int center=i ? 161:38;uint16_t col=i ? red:cyan;
-            char label[16];snprintf(label,sizeof(label),"P%d %lu",i+1,static_cast<unsigned long>(score[i]));
-            ui::shadowText(label,center,7,1,col);
-            if(i==local)c.drawFastHLine(center-13,12,26,col);
-        }
-        ui::shadowText("FIRST 5",112,7,1,moon);
+    for(int i=0;i<2;++i) {
+        int center=i ? 161:38;uint16_t col=i ? red:cyan;
+        char label[16];snprintf(label,sizeof(label),"P%d %lu",i+1,static_cast<unsigned long>(score[i]));
+        ui::shadowText(label,center,7,1,col);
+        if(i==local)c.drawFastHLine(center-13,12,26,col);
     }
+    ui::shadowText("FIRST 5",112,7,1,moon);
     // Controls live in the lobby; the full lower screen is available during combat.
     if (phase_ == arcade::MatchPhase::MatchEnd) {
         ui::matchResult(winner, local, 120, 40, 3);

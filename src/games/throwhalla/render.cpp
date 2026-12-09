@@ -358,28 +358,18 @@ void drawHud(const Game& g, int local) {
     canvas.setTextDatum(middle_center);
     canvas.setTextSize(2);
     char buf[8];
-    if (g.mode == GameMode::Versus) {
-        snprintf(buf, sizeof(buf), "%d", g.players[local].score);
-        canvas.setTextColor(kBodyColor[local]);
-        canvas.drawString(buf, 160, 127);
-        snprintf(buf, sizeof(buf), "%d", g.players[1 - local].score);
-        canvas.setTextColor(kBodyColor[1 - local]);
-        canvas.drawString(buf, 205, 127);
-    } else {
-        // Solo: hits on the dummy
-        snprintf(buf, sizeof(buf), "%d", g.players[0].score);
-        canvas.setTextColor(kBodyColor[0]);
-        canvas.drawString(buf, 160, 127);
-        canvas.setTextSize(1);
-        canvas.setTextColor(rgb(190, 192, 200));
-        canvas.drawString("HITS", 205, 127);
+    for (int i = 0; i < 2; ++i) {
+        const int player = local ^ i;
+        snprintf(buf, sizeof(buf), "%d", g.players[player].score);
+        canvas.setTextColor(kBodyColor[player]);
+        canvas.drawString(buf, 160 + i * 45, 127);
     }
     canvas.setTextSize(1);
 }
 
-// Versus only: in the last seconds of the turn timeout the player who has not thrown yet gets a shrinking bar.
+// In the last seconds of the turn, a player who has not thrown yet gets a shrinking bar.
 void drawTurnBar(const Game& g, int local) {
-    if (g.mode != GameMode::Versus || g.phase != Phase::Playing || g.players[local].itemUsed) return;
+    if (g.phase != Phase::Playing || g.players[local].itemUsed) return;
     const float left = g.turnLeft();
     if (left > cfg::TURN_WARN_SEC) return;
     const int w = static_cast<int>(cfg::SCREEN_W * left / cfg::TURN_WARN_SEC);
@@ -396,8 +386,6 @@ void drawBanner(const Game& g, int local) {
         if (oppHit) ui::hitNotice(false, cfg::SCREEN_W / 2, meHit ? 64 : 40, 3);
     } else if (g.phase == Phase::MatchEnd) {
         ui::matchResult(g.isDraw() ? -1 : g.winner, local, cfg::SCREEN_W / 2, 40, 3);
-    } else if (g.phase == Phase::RoundEnd && g.mode == GameMode::Solo && !g.players[1].hit) {
-        ui::shadowText("MISS", cfg::SCREEN_W / 2, 40, 3, rgb(190, 192, 200));
     }
 }
 

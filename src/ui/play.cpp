@@ -211,18 +211,6 @@ void drawPing(const net::Session& s) {
     c.drawString(buf, display::width() - 4, 6);
 }
 
-// SOLO marker: coloured bar along the top and a tag, so nobody mistakes it for an online match.
-void drawSoloMark() {
-    auto& c = display::canvas();
-    const uint16_t orange = rgb(255, 150, 40);
-    c.fillRect(0, 0, display::width(), 3, orange);
-    c.fillRoundRect(5, 5, 29, 11, 3, orange);
-    c.setTextSize(1);
-    c.setTextDatum(middle_center);
-    c.setTextColor(ui::kBlack);
-    c.drawString("SOLO", 19, 11);
-}
-
 void drawBox(int w, int h, int y) {
     w = std::min(w, display::width()-8);
     auto& c = display::canvas();
@@ -295,6 +283,12 @@ void drawLobby() {
     ui::hintBar("SOLO", "BACK", ms - g_beginMs > kSoloHintMs || !g_radioOk);
 }
 
+void drawAgainPrompt(bool waiting) {
+    const bool portrait = g_entry->info->portrait;
+    ui::shadowText(waiting ? "WAITING" : "A = AGAIN", display::width() / 2,
+                   portrait ? 149 : 70, portrait ? 1 : 2, ui::kWhite);
+}
+
 void drawOnlineOverlays(uint32_t now) {
     const net::Status st = g_session.status();
     const bool pre = st == net::Status::Ready || st == net::Status::Countdown;
@@ -327,13 +321,16 @@ void drawOnlineOverlays(uint32_t now) {
             break;
     }
     if (st == net::Status::Playing && game().phase() == arcade::MatchPhase::MatchEnd) {
-        ui::shadowText(g_session.myAgain() ? "WAITING" : "A = AGAIN", cx, g_entry->info->portrait ? 149 : 70, overlaySize, ui::kWhite);
+        drawAgainPrompt(g_session.myAgain());
         if (g_session.oppAgain() && !g_session.myAgain()) ui::shadowText("OPP READY", cx, g_entry->info->portrait ? 164 : 90, 1, ui::green());
     }
 }
 
 void drawSoloOverlays(uint32_t now) {
-    drawSoloMark();
+    if (game().phase() == arcade::MatchPhase::MatchEnd && g_joinUntilMs == 0) {
+        drawAgainPrompt(false);
+        return;
+    }
     if (!g_radioOk) return;
     if (g_joinUntilMs != 0) {
         ui::shadowText("JOINING", display::width() / 2, 96, 1, ui::green());
@@ -576,7 +573,8 @@ bool update(float dt) {
                 enterOnline();
                 return false;
             }
-            if (g_joinUntilMs == 0 && aPress && g_session.peerNearby(now) && game().idle(0) && !g_exitAsk) {
+            if (g_joinUntilMs == 0 && aPress && g_session.peerNearby(now) && game().idle(0) &&
+                game().phase() != arcade::MatchPhase::MatchEnd && !g_exitAsk) {
                 g_session.setJoinable(true);
                 g_joinUntilMs = now + kJoinWindowMs;
             } else if (g_joinUntilMs != 0 && now > g_joinUntilMs) {
@@ -662,7 +660,6 @@ void draw() {
         return;
     }
     if (g_stage == Stage::Solo) {
-        ctx.solo = true;
         game().draw(0, ctx);
         drawSoloOverlays(now);
     } else {
