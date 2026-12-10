@@ -122,11 +122,13 @@ def main():
             actions += [(148, 'shot', 'spawn.ppm'), (194, 'joyX', 85),
                         (198, 'tilt', 24), (204, 'joyY', 90), (224, 'shot', 'jump-fire.ppm'),
                         (231, 'joyX', 0), (231, 'joyY', 0), (232, 'tilt', 0),
+                        (235, 'b', 1), (239, 'shot', 'burger-held.ppm'), (242, 'b', 0),
                         (244, 'stick', 1), (248, 'stick', 0), (251, 'shot', 'reload.ppm')]
         else:
             actions += [(170, 'tilt', 25), (220, 'tilt', -20), (250, 'tilt', 0)]
         actions += [(200, 'a', 1), (230, 'a', 0)]
-        tap(actions, 240, 'b')
+        if name != 'fragfest':
+            tap(actions, 240, 'b')
         actions += [(180, 'shot', 'playing.ppm'), (227 if name == 'snowduel' else 270, 'shot', 'action.ppm'),
                     (275, 'shake', 1), (295, 'shot', 'exit.ppm')]
         tap(actions, 305, 'a')
@@ -155,6 +157,7 @@ def main():
             assert any(e['event'] == 'lobby' and e['value'] == '9' for e in events)
             assert float(rows[215]['tilt']) > 20 and int(rows[215]['joyX']) > 60 and int(rows[215]['joyY']) > 55
             assert int(rows[247]['stickCount']) > 0
+            assert rows[237]['b'] == '1' and rows[243]['b'] == '0'
             spawn = Image.open(out / 'spawn.ppm')
             airborne = Image.open(out / 'jump-fire.ppm')
             team = spawn.getpixel((15, 13))
@@ -166,6 +169,8 @@ def main():
             assert spawn.crop((176, 124, 240, 135)).tobytes() != airborne.crop((176, 124, 240, 135)).tobytes()
             reload = Image.open(out / 'reload.ppm')
             assert reload.crop((176, 124, 240, 135)).tobytes() != airborne.crop((176, 124, 240, 135)).tobytes()
+            held = Image.open(out / 'burger-held.ppm')
+            assert held.crop((84, 124, 124, 135)).tobytes() != reload.crop((84, 124, 124, 135)).tobytes()
         else:
             field = 'driveTilt' if index == 1 else 'tilt'
             assert float(rows[200][field]) > 20, (name, rows[200])
@@ -281,6 +286,7 @@ def check_link(name, index, images, both_sticks=False):
             sign = 1 if device == 1 else -1
             actions += [(540, 'tilt', 26 * sign), (546, 'joyX', 85 * sign), (546, 'joyY', 95),
                         (560, 'a', 1), (589, 'a', 0), (593, 'tilt', 0),
+                        (584, 'b', 1), (591, 'b', 0),
                         (594, 'joyY', 0), (595, 'stick', 1), (598, 'stick', 0)]
         actions += [(600, 'shot', 'online.ppm')]
         script = out / 'input.txt'

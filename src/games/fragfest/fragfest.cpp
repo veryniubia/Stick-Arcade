@@ -12,7 +12,7 @@ arcade::IGame* create(void* mem, arcade::Arena&) { return new (mem) fragfest::Ga
 }  // namespace
 
 const arcade::GameInfo kFragFestInfo = {
-    "fragfest", 9, 3, sizeof(fragfest::Game), 0, create, 2, false, true,
+    "fragfest", 9, 4, sizeof(fragfest::Game), 0, create, 2, false, true,
 };
 
 namespace fragfest {
@@ -55,7 +55,11 @@ constexpr uint8_t kBodyImpact = 0x80;
 constexpr uint8_t kHeadImpact = 0x40;
 constexpr int kSpreadPerShot = 12;
 constexpr int kMaxSpreadCharge = 30;
-constexpr float kMaxSpreadRadians = 0.08726646f;  // Five degrees to either side.
+constexpr float kMaxSpreadRadians = 8 * kRadians;
+constexpr float kCrouchSpread = .55f, kCrouchSight = 1.25f;
+constexpr float kBombSpeed = 260, kBombGravity = 360, kBombFriction = 180;
+constexpr float kBombRadius = 3, kPickupRadius = 10;
+constexpr int kBombDamage = 50, kMedkitHeal = 40, kFloatPeriod = 120;
 constexpr float kSpawnClearance = 165;
 
 uint32_t nextRandom(uint32_t& state) {
@@ -110,6 +114,51 @@ float solidContact(Vec pos, Vec delta) {
     return solid;
 }
 
+void moveBomb(Game::Bomb& bomb, float dt) {
+    if (bomb.grounded) bomb.velocity.x = approach(bomb.velocity.x, 0, kBombFriction * dt);
+    const Vec old = bomb.pos;
+    const float intendedX = old.x + bomb.velocity.x * dt;
+    float x = clamp(intendedX, kBombRadius, Game::kWidth - kBombRadius);
+    for (const Block& block : Game::blocks) {
+        if (block.kind == Surface::Catwalk ||
+            !overlaps(old.y - kBombRadius, old.y + kBombRadius, block.top, block.bottom)) continue;
+        if (old.x + kBombRadius <= block.left && x + kBombRadius >= block.left)
+            x = std::min(x, block.left - kBombRadius);
+        if (old.x - kBombRadius >= block.right && x - kBombRadius <= block.right)
+            x = std::max(x, block.right + kBombRadius);
+    }
+    if (x != intendedX) bomb.velocity.x *= -.4f;
+
+    bomb.velocity.y += kBombGravity * dt;
+    float y = old.y + bomb.velocity.y * dt;
+    bomb.grounded = false;
+    if (bomb.velocity.y >= 0) {
+        float landing = Game::kFloor - kBombRadius;
+        for (const Block& block : Game::blocks) {
+            if (old.y + kBombRadius <= block.top + kCoincident &&
+                overlaps(x - kBombRadius, x + kBombRadius, block.left, block.right))
+                landing = std::min(landing, block.top - kBombRadius);
+        }
+        if (y >= landing) {
+            y = landing;
+            bomb.velocity.y = 0;
+            bomb.grounded = true;
+        }
+    } else {
+        float ceiling = kBombRadius;
+        for (const Block& block : Game::blocks) {
+            if (block.kind != Surface::Catwalk && old.y - kBombRadius >= block.bottom &&
+                overlaps(x - kBombRadius, x + kBombRadius, block.left, block.right))
+                ceiling = std::max(ceiling, block.bottom + kBombRadius);
+        }
+        if (y < ceiling) {
+            y = ceiling;
+            bomb.velocity.y *= -.35f;
+        }
+    }
+    bomb.pos = {x, y};
+}
+
 struct TargetHit {
     float time;
     bool head;
@@ -131,9 +180,13 @@ Vec rotate(Vec dir, float angle) {
 
 constexpr float kPositionScale = 16, kDirectionScale = 1000;
 constexpr size_t kSnapshotHeader = 20;  // session envelope from net_session
-constexpr size_t kStateBytes = 10 + 2 * 18 + Game::kMaxBullets * 10;
+constexpr size_t kStateBytes = 10 + 2 * 22 + Game::kMaxBullets * 5 +
+    1 + Game::kMaxBombs * 4 + 2 + 2 * Game::kPickupPoints * 4;
 static_assert(kSnapshotHeader + kStateBytes <= arcade::kMaxPacket, "FragFest snapshots must fit ESP-NOW");
-static_assert((Game::kWidth + 10) * kPositionScale < 32767, "FragFest coordinates must fit i16");
+static_assert((Game::kWidth + 10) * kPositionScale < 32767 &&
+              Game::kWidth * 2 < 2048 && Game::kFloor * 2 < 256, "FragFest coordinates must fit the wire format");
+static_assert(Game::kBombFuse <= Game::kSettle && Game::kBombFuse + Game::kBlastTicks < 256,
+              "The last live throw must detonate before the result");
 
 void writeVec(arcade::Writer& writer, Vec value, float scale) {
     writer.i16(arcade::q16(value.x, scale));
@@ -153,6 +206,25 @@ bool validPos(Vec pos) {
     return pos.x >= 0 && pos.x <= Game::kWidth && pos.y >= 0 && pos.y <= Game::kFloor;
 }
 
+// Half-pixel positions use 11 bits for X and 8 for Y. The projectile type fits beside them.
+void writePosition(arcade::Writer& w, Vec pos, uint8_t type) {
+    const uint32_t packed = uint32_t(std::lround(pos.x * 2)) |
+        (uint32_t(std::lround(pos.y * 2)) << 11) | (uint32_t(type) << 19);
+    w.u16(static_cast<uint16_t>(packed));
+    w.u8(static_cast<uint8_t>(packed >> 16));
+}
+
+Vec readPosition(arcade::Reader& r, uint8_t& type) {
+    const uint16_t lo = r.u16();
+    const uint32_t packed = lo | (uint32_t(r.u8()) << 16);
+    type = static_cast<uint8_t>(packed >> 19);
+    return {float(packed & 0x7ff) * .5f, float((packed >> 11) & 0xff) * .5f};
+}
+
+void addPickup(uint32_t& count) {
+    if (count < UINT32_MAX) ++count;
+}
+
 }  // namespace
 
 Weapon weaponAt(int score) { return static_cast<Weapon>(std::min(score, int(Weapon::Knife))); }
@@ -167,17 +239,32 @@ const Block Game::blocks[] = {
     kWalkwayCrate, mirror(kWalkwayCrate),
 };
 
+const Vec Game::burgerPoints[] = {
+    {53, kFloor - 6}, {78, kEntrance.top - 6}, {171, kWalkway.top - 6}, {259, kCentralWalkway.top - 6},
+    {kWidth - 53, kFloor - 6}, {kWidth - 78, kEntrance.top - 6},
+    {kWidth - 171, kWalkway.top - 6}, {kWidth - 259, kCentralWalkway.top - 6},
+};
+
+const Vec Game::medkitPoints[] = {
+    {27, 97}, {154, 68}, {228, 35}, {278, 95},
+    {kWidth - 27, 97}, {kWidth - 154, 68}, {kWidth - 228, 35}, {kWidth - 278, 95},
+};
+
 void Game::begin(arcade::Mode mode, uint32_t seed) {
     mode_ = mode;
     const bool p0Right = (seed & 1u) != 0;
     random_ = seed ? seed : 0x6d2b79f5u;
     uint32_t spreadSeed = random_;
+    pickupRandom_ = nextRandom(spreadSeed);
     phase_ = arcade::MatchPhase::Playing;
     settle_ = 0;
     impact = {};
+    pickupClock_ = 0;
     viewWidth_ = weaponSpec(Weapon::Rifle).viewWidth;
     lastDrawMs_ = 0;
     for (Bullet& bullet : bullets) bullet = {};
+    for (Bomb& bomb : bombs) bomb = {};
+    for (int i = 0; i < kPickupPoints; ++i) burgersAt[i] = medkitsAt[i] = 0;
     for (int i = 0; i < 2; ++i) {
         const bool right = (i == 0) == p0Right;
         spreadRandom_[i] = nextRandom(spreadSeed);
@@ -192,9 +279,11 @@ void Game::begin(arcade::Mode mode, uint32_t seed) {
 void Game::prime(const PadInput in[2]) {
     for (int i = 0; i < 2; ++i) {
         lastA_[i] = in[i].aCount;
+        lastB_[i] = in[i].bCount;
         lastReload_[i] = in[i].jumpCount;
         jumpHeld_[i] = in[i].stickY > kJumpRelease;
         suppressFire_[i] = in[i].a;
+        suppressBurger_[i] = in[i].b;
         jumpBuffer_[i] = 0;
     }
 }
@@ -208,7 +297,7 @@ void Game::place(int i, Vec feet, int8_t facing, uint8_t shield) {
     fighter.shield = shield;
     fighter.ammo = weaponSpec(weaponAt(score[i])).magazine;
     knifeSwing_[i] = false;
-    fireWait_[i] = jumpBuffer_[i] = spread_[i] = 0;
+    fireWait_[i] = jumpBuffer_[i] = spread_[i] = throwWait_[i] = 0;
 }
 
 void Game::respawn(int i) {
@@ -229,10 +318,10 @@ void Game::respawn(int i) {
 
 void Game::aimFromPad(Fighter& fighter, const PadInput& input) {
     if (std::abs(input.stickX) > kMoveDeadZone) fighter.facing = input.stickX > 0 ? 1 : -1;
-    // PadInput::aim is already scaled by AIM (3x by default). Positive tilt raises the right edge.
+    // PadInput::aim is already scaled by AIM (3x by default). On StickS3 the right edge raised reads negative.
     const float tilt = std::isfinite(input.aim) ? input.aim : 0;
     const float degrees = clamp((std::fabs(tilt) - kAimDeadZone) * kAimLimit / (kAimLimit - kAimDeadZone), 0, kAimLimit);
-    const float angle = std::copysign(degrees * kRadians, tilt) * fighter.facing;
+    const float angle = -std::copysign(degrees * kRadians, tilt) * fighter.facing;
     fighter.aim = {std::cos(angle) * fighter.facing, -std::sin(angle)};
 }
 
@@ -254,7 +343,7 @@ uint32_t Game::move(Fighter& fighter, int stickX, bool crouch, bool jump, float 
     }
 
     const float axis = clamp(float(std::abs(stickX) - kMoveDeadZone) / (100 - kMoveDeadZone), 0, 1);
-    const float speed = fighter.crouched ? kRunSpeed * .48f : kRunSpeed;
+    const float speed = fighter.crouched ? kRunSpeed * .70f : kRunSpeed;
     const float target = std::copysign(speed * axis, float(stickX));
     const float acceleration = fighter.grounded ? (axis ? kAcceleration : kBrake) : kAirAcceleration;
     fighter.velocity.x = approach(fighter.velocity.x, target, acceleration * dt);
@@ -329,7 +418,8 @@ bool Game::fire(int i) {
             spread_[i] = std::min(kMaxSpreadCharge, spread_[i] + kSpreadPerShot);
         }
         for (int pellet = 0; pellet < pellets; ++pellet) {
-            const float angle = pellets == 4 ? (pellet * 6 - 9) * kRadians : spread;
+            const float spreadAngle = pellets == 4 ? (pellet * 6 - 9) * kRadians : spread;
+            const float angle = spreadAngle * (fighter.crouched ? kCrouchSpread : 1);
             Bullet& bullet = *slots[pellet];
             bullet.pos = fighter.shoulder();
             bullet.direction = rotate(fighter.aim, angle);
@@ -345,7 +435,64 @@ bool Game::fire(int i) {
     return true;
 }
 
-uint32_t Game::advanceBullets(float dt) {
+void Game::throwBurger(int i) {
+    Fighter& fighter = fighters[i];
+    if (throwWait_[i] || !fighter.burgers) return;
+    for (Bomb& bomb : bombs) {
+        if (bomb.ticks) continue;
+        bomb = {};
+        bomb.pos = fighter.shoulder();
+        bomb.velocity = {fighter.aim.x * kBombSpeed, fighter.aim.y * kBombSpeed};
+        bomb.owner = static_cast<uint8_t>(i);
+        bomb.ticks = kBombFuse + kBlastTicks;
+        throwWait_[i] = kBombCooldown;
+        --fighter.burgers;
+        fighter.shield = 0;
+        return;
+    }
+}
+
+Vec Game::medkitPosition(int point) const {
+    const Vec anchor = medkitPoints[point];
+    const int phase = (pickupClock_ + point * 17) % kFloatPeriod;
+    return {anchor.x, anchor.y + 3 * std::sin(phase * (360 * kRadians / kFloatPeriod))};
+}
+
+bool Game::updatePickups() {
+    if (++pickupClock_ == kBurgerPeriod) {
+        pickupClock_ = 0;
+        addPickup(burgersAt[(nextRandom(pickupRandom_) >> 8) % kPickupPoints]);
+    }
+    if (pickupClock_ % kMedkitPeriod == 0)
+        addPickup(medkitsAt[(nextRandom(pickupRandom_) >> 8) % kPickupPoints]);
+
+    bool collected = false;
+    for (int i = 0; i < kPickupPoints; ++i) {
+        if (!burgersAt[i] && !medkitsAt[i]) continue;
+        const Vec medkit = medkitPosition(i);
+        for (Fighter& fighter : fighters) {
+            if (fighter.dead) continue;
+            const Vec body{fighter.feet.x, fighter.feet.y - fighter.height() * .5f};
+            const auto nearby = [&](Vec point) {
+                const float dx = body.x - point.x, dy = body.y - point.y;
+                return dx * dx + dy * dy <= kPickupRadius * kPickupRadius;
+            };
+            if (burgersAt[i] && fighter.burgers < UINT32_MAX && nearby(burgerPoints[i])) {
+                --burgersAt[i];
+                ++fighter.burgers;
+                collected = true;
+            }
+            if (medkitsAt[i] && fighter.health < kHealth && nearby(medkit)) {
+                --medkitsAt[i];
+                fighter.health = static_cast<uint8_t>(std::min(kHealth, fighter.health + kMedkitHeal));
+                collected = true;
+            }
+        }
+    }
+    return collected;
+}
+
+uint32_t Game::resolveCombat(float dt) {
     uint32_t events = 0;
     int damage[2] = {};
     bool knifeHit[2] = {};
@@ -394,6 +541,26 @@ uint32_t Game::advanceBullets(float dt) {
         }
     }
 
+    for (Bomb& bomb : bombs) {
+        if (!bomb.ticks) continue;
+        if (bomb.ticks > kBlastTicks) {
+            moveBomb(bomb, dt);
+            if (--bomb.ticks != kBlastTicks) continue;
+            events |= Explosion;
+            for (int i = 0; i < 2; ++i) {
+                const Fighter& fighter = fighters[i];
+                if (fighter.dead || fighter.shield) continue;
+                const Vec delta{fighter.feet.x - bomb.pos.x, fighter.feet.y - fighter.height() * .5f - bomb.pos.y};
+                if (delta.x * delta.x + delta.y * delta.y > kBlastRadius * kBlastRadius ||
+                    solidContact(bomb.pos, delta) <= 1) continue;
+                damage[i] += kBombDamage;
+                events |= BodyHit;
+            }
+        } else {
+            --bomb.ticks;
+        }
+    }
+
     for (int i = 0; i < 2; ++i) {
         if (!damage[i]) continue;
         Fighter& fighter = fighters[i];
@@ -403,6 +570,8 @@ uint32_t Game::advanceBullets(float dt) {
         fighter.dead = kRespawn;
         fighter.reload = 0;
         fighter.flash = 0;
+        fighter.holdingBurger = false;
+        fighter.burgers = 0;
         fighter.velocity = {};
         events |= Knockout;
     }
@@ -429,14 +598,17 @@ uint32_t Game::step(float dt, const PadInput in[2]) {
         Fighter& fighter = fighters[i];
         const PadInput input = mode_ == arcade::Mode::Solo && i == 1 ? PadInput{} : in[i];
         const bool pressA = input.aCount != lastA_[i];
+        const bool pressB = input.bCount != lastB_[i];
         const bool reload = input.jumpCount != lastReload_[i];
         lastA_[i] = input.aCount;
+        lastB_[i] = input.bCount;
         lastReload_[i] = input.jumpCount;
         const int stickY = reload ? input.jumpY : input.stickY;
         if (stickY <= kJumpRelease) jumpHeld_[i] = false;
         const bool jump = stickY >= kJumpThreshold && !jumpHeld_[i];
         jumpHeld_[i] |= jump;
         if (!input.a || pressA) suppressFire_[i] = false;
+        if (!input.b) suppressBurger_[i] = false;
         tick(fighter.flash);
         tick(fighter.hurt);
 
@@ -447,7 +619,7 @@ uint32_t Game::step(float dt, const PadInput in[2]) {
             }
             if (--fighter.dead) continue;
             respawn(i);
-            events |= Respawned;
+            events |= Ready;
         }
 
         PadInput posture = input;
@@ -461,27 +633,34 @@ uint32_t Game::step(float dt, const PadInput in[2]) {
         if (phase_ != arcade::MatchPhase::Playing) continue;
         tick(fighter.shield);
         tick(fireWait_[i]);
+        tick(throwWait_[i]);
+        const bool wantsThrow = !input.b && (fighter.holdingBurger || pressB) && fighter.burgers && !throwWait_[i];
+        fighter.holdingBurger = input.b && fighter.burgers && !throwWait_[i] && !suppressBurger_[i];
+        if (wantsThrow) throwBurger(i);
         spread_[i] = std::max(0, int(spread_[i]) - (input.a ? 1 : 2));
         const Weapon weapon = weaponAt(score[i]);
         const auto& spec = weaponSpec(weapon);
         if (fighter.reload && !--fighter.reload) {
             fighter.ammo = spec.magazine;
-            events |= Reloaded;
+            events |= Ready;
         }
         if (reload && fighter.ammo < spec.magazine && !fighter.reload) fighter.reload = spec.reload;
         const bool trigger = pressA || (weapon == Weapon::Rifle && input.a);
-        if (!suppressFire_[i] && trigger && fire(i)) events |= Shot;
+        if (!suppressFire_[i] && !fighter.holdingBurger && !wantsThrow && trigger && fire(i)) events |= Shot;
     }
 
-    events |= advanceBullets(dt);
+    if (phase_ == arcade::MatchPhase::Playing && updatePickups()) events |= Ready;
+    events |= resolveCombat(dt);
     if (phase_ == arcade::MatchPhase::RoundEnd) {
         if (!--settle_) {
             phase_ = arcade::MatchPhase::MatchEnd;
+            for (Bomb& bomb : bombs) bomb.ticks = 0;
             events |= Finish;
         }
     } else if (std::max(score[0], score[1]) >= kWinScore) {
         phase_ = arcade::MatchPhase::RoundEnd;
         settle_ = kSettle;
+        for (Fighter& fighter : fighters) fighter.holdingBurger = false;
     }
     return events;
 }
@@ -492,7 +671,7 @@ int Game::winner() const {
 }
 
 float Game::sightDistance(const Fighter& fighter, Weapon weapon) {
-    const float length = weaponSpec(weapon).sightLength;
+    const float length = weaponSpec(weapon).sightLength * (fighter.crouched ? kCrouchSight : 1);
     const Vec delta{fighter.aim.x * length, fighter.aim.y * length};
     return length * std::min(1.f, solidContact(fighter.shoulder(), delta));
 }
@@ -513,7 +692,7 @@ void Game::encode(arcade::Writer& w) const {
         writeVec(w, f.feet, kPositionScale);
         writeVec(w, f.aim, kDirectionScale);
         w.i16(arcade::q16(f.velocity.x, kPositionScale));
-        w.u8((f.facing == 1 ? 1 : 0) | (f.grounded ? 2 : 0) | (f.crouched ? 4 : 0));
+        w.u8((f.facing == 1 ? 1 : 0) | (f.grounded ? 2 : 0) | (f.crouched ? 4 : 0) | (f.holdingBurger ? 8 : 0));
         w.u8(f.health);
         w.u8(f.ammo);
         w.u8(f.reload);
@@ -521,17 +700,29 @@ void Game::encode(arcade::Writer& w) const {
         w.u8(f.shield);
         w.u8(f.flash);
         w.u8(f.hurt);
+        w.u32(f.burgers);
     }
     uint8_t count = 0;
     for (const Bullet& b : bullets) if (b.life) ++count;
     w.u8(count);
     for (const Bullet& b : bullets) {
         if (!b.life) continue;
-        writeVec(w, b.pos, kPositionScale);
-        writeVec(w, b.direction, kDirectionScale);
+        writePosition(w, b.pos, b.owner | (static_cast<uint8_t>(b.weapon) << 1));
+        const float angle = std::atan2(b.direction.y, b.direction.x);
+        w.u8(static_cast<uint8_t>(std::lround(angle * (256.f / (360 * kRadians)))));
         w.u8(b.life);
-        w.u8(b.owner | (static_cast<uint8_t>(b.weapon) << 1));
     }
+    count = 0;
+    for (const Bomb& b : bombs) if (b.ticks) ++count;
+    w.u8(count);
+    for (const Bomb& b : bombs) {
+        if (!b.ticks) continue;
+        writePosition(w, b.pos, b.owner);
+        w.u8(b.ticks);
+    }
+    w.u16(pickupClock_);
+    for (uint32_t countAtPoint : burgersAt) w.u32(countAtPoint);
+    for (uint32_t countAtPoint : medkitsAt) w.u32(countAtPoint);
 }
 
 bool Game::decode(arcade::Reader& r) {
@@ -558,6 +749,7 @@ bool Game::decode(arcade::Reader& r) {
         f.facing = flags & 1 ? 1 : -1;
         f.grounded = (flags & 2) != 0;
         f.crouched = (flags & 4) != 0;
+        f.holdingBurger = (flags & 8) != 0;
         f.health = r.u8();
         f.ammo = r.u8();
         f.reload = r.u8();
@@ -565,9 +757,11 @@ bool Game::decode(arcade::Reader& r) {
         f.shield = r.u8();
         f.flash = r.u8();
         f.hurt = r.u8();
+        f.burgers = r.u32();
         if (!validPos(f.feet) || f.feet.y < kCeiling || f.feet.x < kWorldGuard ||
             f.feet.x > kWidth - kWorldGuard || !validDir(f.aim) || std::fabs(f.velocity.x) > kRunSpeed ||
-            flags > 7 || f.health > kHealth || f.ammo > spec.magazine || f.reload > spec.reload ||
+            flags > 15 || f.health > kHealth || f.ammo > spec.magazine || f.reload > spec.reload ||
+            (f.holdingBurger && (!f.burgers || f.dead || phase != arcade::MatchPhase::Playing)) ||
             f.dead > kRespawn || (f.dead != 0) != (f.health == 0) || f.shield > kShield ||
             f.flash > kRecoilTicks || f.hurt > kHurt || (f.reload && f.ammo >= spec.magazine)) return false;
     }
@@ -576,23 +770,45 @@ bool Game::decode(arcade::Reader& r) {
     Bullet decodedBullets[kMaxBullets] = {};
     for (int i = 0; i < count; ++i) {
         Bullet& b = decodedBullets[i];
-        b.pos = readVec(r, kPositionScale);
-        b.direction = readVec(r, kDirectionScale);
+        uint8_t type;
+        b.pos = readPosition(r, type);
+        const uint8_t heading = r.u8();
+        const float angle = (heading < 128 ? int(heading) : int(heading) - 256) * (360 * kRadians / 256.f);
+        b.direction = {std::cos(angle), std::sin(angle)};
         b.life = r.u8();
-        const uint8_t type = r.u8();
         b.owner = type & 1;
         b.weapon = static_cast<Weapon>(type >> 1);
-        if (!validPos(b.pos) || !validDir(b.direction) || !b.life || b.weapon >= Weapon::Knife ||
+        if (!validPos(b.pos) || !b.life || b.weapon >= Weapon::Knife ||
             b.life > weaponSpec(b.weapon).life) return false;
     }
+    const uint8_t numBombs = r.u8();
+    if (numBombs > kMaxBombs) return false;
+    Bomb decodedBombs[kMaxBombs] = {};
+    int bombsByOwner[2] = {};
+    for (int i = 0; i < numBombs; ++i) {
+        Bomb& b = decodedBombs[i];
+        b.pos = readPosition(r, b.owner);
+        b.ticks = r.u8();
+        if (b.owner > 1 || !validPos(b.pos) || !b.ticks || b.ticks > kBombFuse + kBlastTicks ||
+            ++bombsByOwner[b.owner] > kMaxBombs / 2) return false;
+    }
+    const uint16_t pickupClock = r.u16();
+    if (pickupClock >= kBurgerPeriod) return false;
+    uint32_t decodedBurgers[kPickupPoints], decodedMedkits[kPickupPoints];
+    for (uint32_t& countAtPoint : decodedBurgers) countAtPoint = r.u32();
+    for (uint32_t& countAtPoint : decodedMedkits) countAtPoint = r.u32();
     if (!r.ok || r.pos != r.len) return false;
     phase_ = phase;
     settle_ = settle;
     score[0] = p0;
     score[1] = p1;
     impact = hit;
+    pickupClock_ = pickupClock;
     std::copy_n(decodedFighters, 2, fighters);
     std::copy_n(decodedBullets, kMaxBullets, bullets);
+    std::copy_n(decodedBombs, kMaxBombs, bombs);
+    std::copy_n(decodedBurgers, kPickupPoints, burgersAt);
+    std::copy_n(decodedMedkits, kPickupPoints, medkitsAt);
     return true;
 }
 

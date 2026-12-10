@@ -2,10 +2,12 @@
 // Build: g++ -std=c++17 -I src test_host/net_test.cpp src/net/net_session.cpp src/core/game_instance.cpp
 //        src/games/throwhalla/throwhalla.cpp src/games/throwhalla/game.cpp
 //        -o test_host/net_test.exe
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <memory>
 #include <vector>
 
@@ -1009,7 +1011,7 @@ static void testFragFestOverNetwork(float loss) {
     CHECK(link.runUntil(10000, [&] { return bothPlaying(link); }));
 
     game.fighters[1].feet = {53, Frag::kFloor};
-    client.in.pad.aim = -60;
+    client.in.pad.aim = 60;
     client.in.pad.stickX = -90;
     client.in.pad.stickY = 100;
     CHECK(link.runUntil(1000, [&] {
@@ -1029,6 +1031,26 @@ static void testFragFestOverNetwork(float loss) {
     CHECK(link.runUntil(1000, [&] { return view.fighters[1].reload != 0; }));
     CHECK(!view.fighters[1].crouched && view.fighters[1].ammo == 12);
     CHECK(link.runUntil(2000, [&] { return view.fighters[1].ammo == 16; }));
+
+    game.fighters[0].feet = {633, Frag::kFloor};
+    game.fighters[1].feet = {402, Frag::kFloor};
+    game.fighters[1].facing = 1;
+    game.burgersAt[0] = 50000;
+    client.in.pad.b = true;
+    ++client.in.pad.bCount;
+    CHECK(link.runUntil(1200, [&] { return view.fighters[1].holdingBurger && view.burgersAt[0] == 50000; }));
+    client.in.pad.b = false;
+    CHECK(link.runUntil(1200, [&] {
+        return !view.fighters[1].burgers &&
+            std::any_of(std::begin(view.bombs), std::end(view.bombs), [](const Frag::Bomb& b) {
+                return b.ticks > Frag::kBlastTicks && b.owner == 1;
+            });
+    }));
+    CHECK(link.runUntil(2200, [&] {
+        return std::any_of(std::begin(view.bombs), std::end(view.bombs), [](const Frag::Bomb& b) {
+            return b.ticks && b.ticks <= Frag::kBlastTicks && b.owner == 1;
+        });
+    }));
 
     for (int point = 1; point <= Frag::kWinScore; ++point) {
         game.fighters[0] = Frag::Fighter{};

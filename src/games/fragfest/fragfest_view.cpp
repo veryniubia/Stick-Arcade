@@ -154,6 +154,62 @@ void muzzleFlash(int x, int y, bool large) {
     c.fillRect(x - 1, y - 1, 3, 3, kWarmWhite);
 }
 
+void bombView(const Camera& camera, const Game::Bomb& bomb) {
+    auto& c = display::canvas();
+    const int x = camera.x(bomb.pos.x), y = camera.y(bomb.pos.y);
+    if (bomb.ticks > Game::kBlastTicks) {
+        if (x < -6 || x > kW + 6) return;
+        ui::drawBurger(x, y);
+        c.drawPixel(x + 3, y - 6, (bomb.ticks / 4) % 2 ? kWarmWhite : kGold);
+        return;
+    }
+    const int age = Game::kBlastTicks - bomb.ticks;
+    const int radius = std::max(2, pixel(Game::kBlastRadius * camera.scale * std::min(1.f, (age + 2) / 8.f)));
+    if (x < -radius || x > kW + radius || y < kTopHud - radius || y > kBottomHud + radius) return;
+    if (age < 13) {
+        c.fillCircle(x, y, radius, rgb(214, 56, 30));
+        c.fillCircle(x, y, radius * 4 / 5, rgb(255, 136, 40));
+        c.fillCircle(x, y, radius / 2, rgb(255, 210, 80));
+        c.fillCircle(x, y, radius / 5, kWarmWhite);
+    } else {
+        c.drawCircle(x, y, radius, rgb(190, 77, 36));
+    }
+    for (int i = 0; i < 8; ++i) {
+        const float angle = i * .785398f + age * .07f;
+        c.fillRect(x + pixel(radius * std::cos(angle)), y + pixel(radius * std::sin(angle)),
+                   2, 2, i % 2 ? kGold : kWarmWhite);
+    }
+}
+
+void pickups(const Camera& camera, const Game& game) {
+    auto& c = display::canvas();
+    constexpr uint16_t green = rgb(104, 255, 117), pale = rgb(206, 255, 181);
+    for (int i = 0; i < Game::kPickupPoints; ++i) {
+        if (game.burgersAt[i]) {
+            const Vec pos = Game::burgerPoints[i];
+            const int x = camera.x(pos.x), y = camera.y(pos.y);
+            if (x >= -6 && x <= kW + 6) {
+                ui::drawBurger(x, y);
+                if (game.burgersAt[i] > 1) {
+                    char count[12];
+                    std::snprintf(count, sizeof(count), "%lu", static_cast<unsigned long>(game.burgersAt[i]));
+                    ui::shadowText(count, x, y - 9, 1, kWarmWhite);
+                }
+            }
+        }
+        if (game.medkitsAt[i]) {
+            const Vec pos = game.medkitPosition(i);
+            const int x = camera.x(pos.x), y = camera.y(pos.y);
+            if (x < -6 || x > kW + 6) continue;
+            c.fillRect(x - 6, y - 2, 13, 5, kInk);
+            c.fillRect(x - 2, y - 6, 5, 13, kInk);
+            c.fillRect(x - 5, y - 1, 11, 3, green);
+            c.fillRect(x - 1, y - 5, 3, 11, green);
+            c.drawPixel(x, y, pale);
+        }
+    }
+}
+
 void hitEffect(int x, int y, const Game::Impact& hit) {
     auto& c = display::canvas();
     const int age = Game::kImpactTicks - hit.ticks;
@@ -204,11 +260,17 @@ void trooper(int x, int feet, const Game::Fighter& f, int team, uint32_t ms, boo
     c.fillRect(x + facing * 2 - 1, feet - 14 + drop, 4, 1, kPale[team]);
 
     const int shoulder = feet - Game::kShoulder + drop;
-    if (weapon == Weapon::Knife) {
-        const int blade = f.flash ? 14 : 8;
+    if (f.holdingBurger) {
+        ui::drawBurger(c.sx(x + pixel(f.aim.x * 9)), c.sy(shoulder + pixel(f.aim.y * 9)));
+    } else if (weapon == Weapon::Knife) {
+        const int blade = f.flash ? 17 : 12;
         const int tipX = x + pixel(f.aim.x * blade), tipY = shoulder + pixel(f.aim.y * blade);
-        c.drawLine(x + pixel(f.aim.x * 4), shoulder + pixel(f.aim.y * 4), tipX, tipY, kMetalLight);
-        c.drawLine(x + pixel(f.aim.x * 4), shoulder + pixel(f.aim.y * 4) + 1, tipX, tipY + 1, kWarmWhite);
+        const int gripX = x + pixel(f.aim.x * 4), gripY = shoulder + pixel(f.aim.y * 4);
+        c.drawLine(x, shoulder, gripX, gripY, kShade[team]);
+        c.drawLine(gripX, gripY, tipX, tipY, kMetalLight);
+        c.drawLine(gripX - pixel(f.aim.y), gripY + pixel(f.aim.x), tipX, tipY, kWarmWhite);
+        c.drawLine(gripX - pixel(f.aim.y * 2), gripY + pixel(f.aim.x * 2),
+                   gripX + pixel(f.aim.y * 2), gripY - pixel(f.aim.x * 2), kGold);
         if (f.flash) {
             c.drawLine(tipX - pixel(f.aim.y * 5), tipY + pixel(f.aim.x * 5), tipX, tipY, kGold);
             c.drawLine(tipX, tipY, tipX + pixel(f.aim.y * 4), tipY - pixel(f.aim.x * 4), kWarmWhite);
@@ -262,10 +324,10 @@ void sights(const Camera& camera, const Game::Fighter& fighter, Weapon weapon, i
     const int start = weapon == Weapon::Sniper ? 19 : weapon == Weapon::Knife ? 9 : 15;
     for (int d = start; d < length; d += 6) {
         const float end = std::min(length, float(d + 2));
-        c.drawLine(x(d), y(d), x(end), y(end), kPale[team]);
+        c.drawLine(x(d), y(d), x(end), y(end), fighter.holdingBurger ? kGold : kPale[team]);
     }
     if (length >= start) c.drawPixel(x(length), y(length), kTeam[team]);
-    if (weapon == Weapon::Knife && length >= Game::kKnifeReach) {
+    if (weapon == Weapon::Knife && !fighter.holdingBurger && length >= Game::kKnifeReach) {
         const int tipX = x(Game::kKnifeReach), tipY = y(Game::kKnifeReach);
         const int dx = pixel(-fighter.aim.y * 2), dy = pixel(fighter.aim.x * 2);
         c.drawLine(tipX - dx, tipY - dy, tipX + dx, tipY + dy, kGold);
@@ -312,6 +374,10 @@ void hud(const Game& game, int local) {
     ui::shadowText("HP", 12, 130, 1, kWarmWhite);
     c.fillRect(23, 127, 49, 5, rgb(62, 55, 60));
     if (f.health) c.fillRect(23, 127, 49 * f.health / Game::kHealth, 5, kTeam[local]);
+    ui::drawBurger(90, 129);
+    char burgers[12];
+    const int digits = std::snprintf(burgers, sizeof(burgers), "%lu", static_cast<unsigned long>(f.burgers));
+    ui::shadowText(burgers, 99 + 3 * digits, 130, 1, f.holdingBurger ? kGold : kWarmWhite);
     const auto& spec = weaponSpec(weaponAt(game.score[local]));
     if (!spec.magazine) {
         ui::shadowText(spec.label, 202, 130, 1, kWarmWhite);
@@ -377,6 +443,7 @@ void Game::draw(int local, const arcade::DrawCtx& ctx) {
         const int x = camera.x(block.left), y = camera.y(block.top);
         structure(x, y, camera.x(block.right) - x, camera.y(block.bottom) - y, block.kind);
     }
+    pickups(camera, *this);
     for (int i = 0; i < 2; ++i) {
         auto fighter = fighters[i];
         const int x = camera.x(fighter.feet.x);
@@ -397,6 +464,7 @@ void Game::draw(int local, const arcade::DrawCtx& ctx) {
                    bullet.owner ? kTeam[1] : kGold);
         c.drawPixel(x, y, kWarmWhite);
     }
+    for (const Bomb& bomb : bombs) if (bomb.ticks) bombView(camera, bomb);
     if (impact.ticks) hitEffect(camera.x(impact.pos.x), camera.y(impact.pos.y), impact);
     const Fighter& foe = fighters[1 - local];
     const int foeX = camera.x(foe.feet.x);
@@ -432,9 +500,11 @@ void Game::sfx(uint32_t events) {
         hit[] = {{495, 12}, {185, 23}}, down[] = {{210, 45}, {112, 80}},
         sniper[] = {{1720, 9}, {285, 24}, {145, 30}}, shotgun[] = {{920, 8}, {220, 25}, {140, 22}},
         pistol[] = {{1830, 7}, {400, 11}, {180, 9}}, slash[] = {{560, 12}, {330, 15}},
+        blast[] = {{880, 10}, {160, 38}, {85, 72}},
         jump[] = {{360, 12}, {530, 16}}, ready[] = {{740, 24}, {1140, 23}},
         win[] = {{650, 70}, {875, 70}, {1310, 115}}, lose[] = {{440, 70}, {330, 70}, {220, 115}};
     if (events & Finish) sound::play(winner() < 0 || winner() == viewLocal_ ? win : lose, 3, 5);
+    else if (events & Explosion) sound::play(blast, 3, 4);
     else if (events & Knockout) sound::play(down, 2, 4);
     else if (events & BodyHit) sound::play(hit, 2, 3);
     else if (events & SteelHit) sound::play(clang, 2, 2);
@@ -449,7 +519,7 @@ void Game::sfx(uint32_t events) {
             case Weapon::Rifle: sound::play(shot, 3, 2); break;
         }
     }
-    else if (events & (Reloaded | Respawned)) sound::play(ready, 2, 2);
+    else if (events & Ready) sound::play(ready, 2, 2);
     else if (events & Jump) sound::play(jump, 2, 1);
 }
 
@@ -462,7 +532,7 @@ void drawCard(int x, int y, int w, int h, uint32_t ms) { drawPreview(x, y, w, h,
 void drawLobby(uint32_t ms) {
     drawPreview(0, 0, kW, kH, ms, true);
     ui::shadowText("STICK MOVE/JUMP/DUCK  TILT AIM", kW / 2, 106, 1, kWarmWhite);
-    ui::shadowText("STICK PRESS RELOAD  A ATTACK", kW / 2, 114, 1, kWarmWhite);
+    ui::shadowText("A FIRE  B THROW  STICK PRESS RELOAD", kW / 2, 114, 1, kWarmWhite);
 }
 
 }  // namespace fragfest_view
