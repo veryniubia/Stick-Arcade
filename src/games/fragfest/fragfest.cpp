@@ -11,7 +11,7 @@ arcade::IGame* create(void* mem, arcade::Arena&) { return new (mem) fragfest::Ga
 }  // namespace
 
 const arcade::GameInfo kFragFestInfo = {
-    "fragfest", 9, 1, sizeof(fragfest::Game), 0, create, 2, false, true,
+    "fragfest", 9, 2, sizeof(fragfest::Game), 0, create, 2, false, true,
 };
 
 namespace fragfest {
@@ -27,6 +27,7 @@ constexpr Block kWalkway{142, 86, 202, 92, Surface::Catwalk};
 constexpr Block kUpperDeck{177, 48, 241, 54, Surface::Catwalk};
 constexpr Block kHighCrate{215, 91, 246, Game::kFloor, Surface::Crate};
 constexpr Block kCentralWalkway{249, 72, 294, 78, Surface::Catwalk};
+constexpr Block kGuardPanel{284, 52, 294, 72, Surface::Panel};
 constexpr Block kPress{300, 95, 340, Game::kFloor, Surface::Press};
 
 constexpr Vec kSpawns[] = {
@@ -38,8 +39,19 @@ constexpr float kAcceleration = 680, kBrake = 960, kAirAcceleration = 480;
 constexpr float kGravity = 535, kJumpSpeed = 229, kFallSpeed = 275;
 constexpr float kWorldGuard = 6, kCoincident = .001f;
 constexpr int kAimDeadZone = 18, kFacingDeadZone = 12;
-constexpr int kJumpBuffer = 7, kFlash = 4, kHurt = 12, kSparks = 9;
+constexpr int kJumpBuffer = 7, kHurt = 12;
+constexpr uint8_t kBodyImpact = 0x80;
+constexpr int kSpreadPerShot = 10;
+constexpr int kMaxSpreadCharge = 30;
+constexpr float kMaxSpreadRadians = 0.08726646f;  // Five degrees to either side.
 constexpr float kSpawnClearance = 165;
+
+uint32_t nextRandom(uint32_t& state) {
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return state;
+}
 
 void tick(uint8_t& time) {
     if (time) --time;
@@ -100,23 +112,26 @@ bool validPos(Vec pos) {
 
 }  // namespace
 
-const Block Game::blocks[15] = {
+const Block Game::blocks[] = {
     kEntrance, kLowCrate, kWalkway, kUpperDeck, kHighCrate, kCentralWalkway,
     {296, 37, 344, 43, Surface::Catwalk}, kPress, {308, 64, 332, 70, Surface::Catwalk},
     mirror(kCentralWalkway), mirror(kHighCrate), mirror(kUpperDeck), mirror(kWalkway),
     mirror(kLowCrate), mirror(kEntrance),
+    kGuardPanel, mirror(kGuardPanel),
 };
 
 void Game::begin(arcade::Mode mode, uint32_t seed) {
     mode_ = mode;
     const bool p0Right = (seed & 1u) != 0;
     random_ = seed ? seed : 0x6d2b79f5u;
+    uint32_t spreadSeed = random_;
     phase_ = arcade::MatchPhase::Playing;
     settle_ = 0;
     impact = {};
     for (Bullet& bullet : bullets) bullet = {};
     for (int i = 0; i < 2; ++i) {
         const bool right = (i == 0) == p0Right;
+        spreadRandom_[i] = nextRandom(spreadSeed);
         place(i, {right ? kWidth - kSpawns[0].x : kSpawns[0].x, kFloor}, right ? -1 : 1, 0);
         score[i] = 0;
     }
@@ -141,7 +156,7 @@ void Game::place(int i, Vec feet, int8_t facing, uint8_t shield) {
     fighter.aim = {static_cast<float>(facing), 0};
     fighter.facing = facing;
     fighter.shield = shield;
-    fireWait_[i] = jumpBuffer_[i] = 0;
+    fireWait_[i] = jumpBuffer_[i] = spread_[i] = 0;
 }
 
 void Game::respawn(int i) {
@@ -156,10 +171,7 @@ void Game::respawn(int i) {
         }
     }
     // The two ends are farther apart than twice the clearance, so at least one point qualifies.
-    random_ ^= random_ << 13;
-    random_ ^= random_ >> 17;
-    random_ ^= random_ << 5;
-    const Vec spawn = choices[(random_ >> 8) % count];
+    const Vec spawn = choices[(nextRandom(random_) >> 8) % count];
     place(i, spawn, spawn.x < kWidth / 2 ? 1 : -1, kShield);
 }
 
@@ -167,7 +179,10 @@ void Game::aimWithStick(Fighter& fighter, const PadInput& input) {
     const int x = std::max(-100, std::min<int>(input.stickX, 100));
     const int y = std::max(-100, std::min<int>(input.stickY, 100));
     const int squared = x * x + y * y;
-    if (squared < kAimDeadZone * kAimDeadZone) return;
+    if (squared < kAimDeadZone * kAimDeadZone) {
+        fighter.aim = {static_cast<float>(fighter.facing), 0};
+        return;
+    }
     const float invLength = 1 / std::sqrt(static_cast<float>(squared));
     fighter.aim = {x * invLength, -y * invLength};
     if (std::abs(x) >= kFacingDeadZone) fighter.facing = x > 0 ? 1 : -1;
@@ -213,7 +228,7 @@ uint32_t Game::move(Fighter& fighter, float aim, bool jump, float dt) {
             fighter.grounded = true;
         }
     } else {
-        // The catwalks can be jumped through, while crates and the press are solid.
+        // The open grate is the only surface that can be jumped through.
         float ceiling = kCeiling;
         for (const Block& block : blocks) {
             if (block.kind != Surface::Catwalk && old.y - kBodyHeight >= block.bottom &&
@@ -236,9 +251,18 @@ bool Game::fire(int i) {
         if (bullet.life) continue;
         bullet.pos = {fighter.feet.x, fighter.feet.y - kShoulder};
         bullet.direction = fighter.aim;
+        if (spread_[i]) {
+            // An idle rifle fires along the aim vector. Held fire reaches the cap by shot seven.
+            const float sample = (nextRandom(spreadRandom_[i]) >> 16) * (2.f / 65535.f) - 1.f;
+            const int fullShotCharge = kMaxSpreadCharge - kShotInterval;
+            const float angle = sample * kMaxSpreadRadians * std::min<int>(spread_[i], fullShotCharge) / fullShotCharge;
+            const float c = std::cos(angle), s = std::sin(angle);
+            bullet.direction = {fighter.aim.x * c - fighter.aim.y * s, fighter.aim.x * s + fighter.aim.y * c};
+        }
         bullet.life = kBulletLife;
         bullet.owner = static_cast<uint8_t>(i);
-        fighter.flash = kFlash;
+        fighter.flash = kRecoilTicks;
+        spread_[i] = std::min(kMaxSpreadCharge, spread_[i] + kSpreadPerShot);
         fighter.shield = 0;
         fireWait_[i] = kShotInterval;
         if (!--fighter.ammo) fighter.reload = kReload;
@@ -263,6 +287,7 @@ uint32_t Game::advanceBullets(float dt) {
         float solid = 2;
         for (const Block& wall : walls) solid = std::min(solid, contact(bullet.pos, delta, wall));
         for (const Block& block : blocks) {
+            if (block.kind == Surface::Catwalk) continue;
             if (!overlaps(std::min(bullet.pos.x, bullet.pos.x + delta.x) - kCoincident,
                           std::max(bullet.pos.x, bullet.pos.x + delta.x) + kCoincident,
                           block.left, block.right)) continue;
@@ -278,8 +303,9 @@ uint32_t Game::advanceBullets(float dt) {
         --bullet.life;
         if (solid > 1 && !hitBody) continue;
         bullet.life = 0;
-        impact = {{clamp(bullet.pos.x, 0.f, kWidth), clamp(bullet.pos.y, 0.f, kFloor)}, kSparks};
-        if (hitBody && !fighter.shield) {
+        const bool damagingHit = hitBody && !fighter.shield;
+        impact = {{clamp(bullet.pos.x, 0.f, kWidth), clamp(bullet.pos.y, 0.f, kFloor)}, kImpactTicks, damagingHit};
+        if (damagingHit) {
             damage[target] += kDamage;
             events |= BodyHit;
         } else {
@@ -339,6 +365,7 @@ uint32_t Game::step(float dt, const PadInput in[2]) {
         if (phase_ != arcade::MatchPhase::Playing) continue;
         tick(fighter.shield);
         tick(fireWait_[i]);
+        spread_[i] = std::max(0, int(spread_[i]) - (input.a ? 1 : 2));
         if (fighter.reload && !--fighter.reload) {
             fighter.ammo = kMagazine;
             events |= Reloaded;
@@ -375,7 +402,7 @@ void Game::encode(arcade::Writer& w) const {
     w.u8(score[0]);
     w.u8(score[1]);
     writeVec(w, impact.pos, kPositionScale);
-    w.u8(impact.ticks);
+    w.u8(impact.ticks | (impact.body ? kBodyImpact : 0));
     for (const Fighter& f : fighters) {
         writeVec(w, f.feet, kPositionScale);
         writeVec(w, f.aim, kDirectionScale);
@@ -405,11 +432,13 @@ bool Game::decode(arcade::Reader& r) {
     const auto phase = static_cast<arcade::MatchPhase>(r.u8());
     const uint8_t settle = r.u8();
     const uint8_t p0 = r.u8(), p1 = r.u8();
-    const Impact hit{readVec(r, kPositionScale), r.u8()};
+    const Vec hitPos = readVec(r, kPositionScale);
+    const uint8_t hitFlags = r.u8();
+    const Impact hit{hitPos, static_cast<uint8_t>(hitFlags & ~kBodyImpact), (hitFlags & kBodyImpact) != 0};
     if (phase > arcade::MatchPhase::MatchEnd || settle > kSettle ||
         (phase == arcade::MatchPhase::RoundEnd) != (settle != 0) || p0 > kWinScore || p1 > kWinScore ||
         (phase == arcade::MatchPhase::Playing) != (std::max(p0, p1) < kWinScore) ||
-        !validPos(hit.pos) || hit.ticks > kSparks) return false;
+        !validPos(hit.pos) || hit.ticks > kImpactTicks) return false;
 
     Fighter decodedFighters[2];
     for (Fighter& f : decodedFighters) {
@@ -430,7 +459,7 @@ bool Game::decode(arcade::Reader& r) {
             f.feet.x > kWidth - kWorldGuard || !validDir(f.aim) || std::fabs(f.velocity.x) > kRunSpeed ||
             flags > 3 || f.health > kHealth || f.ammo > kMagazine || f.reload > kReload ||
             f.dead > kRespawn || (f.dead != 0) != (f.health == 0) || f.shield > kShield ||
-            f.flash > kFlash || f.hurt > kHurt || (f.reload && f.ammo)) return false;
+            f.flash > kRecoilTicks || f.hurt > kHurt || (f.reload && f.ammo)) return false;
     }
     const uint8_t count = r.u8();
     if (!r.ok || count > kMaxBullets) return false;

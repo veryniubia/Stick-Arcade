@@ -29,6 +29,8 @@ uint32_t advance(Game& game, const PadInput (&pads)[2], int ticks) {
 void controls() {
     auto game = fresh();
     assert(game.fighters[0].feet.x < 120 && game.fighters[1].feet.x > 520);
+    assert(game.fighters[0].aim.x == 1 && game.fighters[0].aim.y == 0);
+    assert(game.fighters[1].aim.x == -1 && game.fighters[1].aim.y == 0);
     PadInput pads[2] = {};
     auto& me = game.fighters[0];
     const float startX = me.feet.x;
@@ -45,11 +47,14 @@ void controls() {
     pads[0].stickY = 5;
     pads[0].aim = 0;
     advance(game, pads, 10);
-    assert(me.facing == -1 && std::fabs(me.aim.x + .8f) < .001f);
+    assert(me.facing == -1 && me.aim.x == -1 && me.aim.y == 0);
     pads[0].stickX = 0;
     pads[0].stickY = -100;
     advance(game, pads, 1);
     assert(me.facing == -1 && me.aim.x == 0 && me.aim.y > .99f);
+    pads[0].stickY = 0;
+    advance(game, pads, 1);
+    assert(me.facing == -1 && me.aim.x == -1 && me.aim.y == 0);
     pads[0].stickX = 100;
     pads[0].stickY = 0;
     advance(game, pads, 1);
@@ -88,7 +93,7 @@ void platformsAndCover() {
     pads[0].aim = 0;
     ++pads[0].aCount;
     assert(advance(game, pads, 20) & Game::SteelHit);
-    assert(foe.health == Game::kHealth && game.impact.pos.x == 106);
+    assert(foe.health == Game::kHealth && game.impact.pos.x == 106 && !game.impact.body);
 
     // A shot across the gap between the crate and the catwalk hits the raised target.
     me.feet = {82, 76};
@@ -97,16 +102,69 @@ void platformsAndCover() {
     pads[0].stickY = -14;
     ++pads[0].aCount;
     assert(advance(game, pads, 10) & Game::BodyHit);
-    assert(foe.health == Game::kHealth - Game::kDamage);
+    assert(foe.health == Game::kHealth - Game::kDamage && game.impact.body);
 
-    // Aiming down from a catwalk sends the bullet into its deck.
+    // A standing opponent can be hit through the grate from above and below.
     me.feet = {55, 76};
     foe.feet = {55, Game::kFloor};
     pads[0].stickX = 0;
     pads[0].stickY = -100;
     ++pads[0].aCount;
+    assert(advance(game, pads, 10) & Game::BodyHit);
+    assert(foe.health == Game::kHealth - 2 * Game::kDamage && game.impact.body);
+    pads[1].stickY = 100;
+    ++pads[1].aCount;
+    assert(advance(game, pads, 10) & Game::BodyHit);
+    assert(me.health == Game::kHealth - Game::kDamage);
+
+    // The solid panel stops a shot across the upper lanes.
+    me.feet = {270, 72};
+    foe.feet = {320, 64};
+    pads[0].stickY = 0;
+    ++pads[0].aCount;
     assert(advance(game, pads, 10) & Game::SteelHit);
-    assert(foe.health == Game::kHealth - Game::kDamage && game.impact.pos.y == 76);
+    assert(foe.health == Game::kHealth - 2 * Game::kDamage && game.impact.pos.x == 284 && !game.impact.body);
+
+    me.feet = {275, Game::kFloor};
+    foe.feet = {356, Game::kFloor};
+    ++pads[0].aCount;
+    assert(advance(game, pads, 10) & Game::SteelHit);
+    assert(foe.health == Game::kHealth - 2 * Game::kDamage && game.impact.pos.x == 300 && !game.impact.body);
+}
+
+void rifleSpread() {
+    auto game = fresh();
+    auto repeat = fresh();
+    PadInput pads[2] = {};
+    pads[0].a = true;
+    float widestLate = 0;
+    const auto newest = [](const Game& game) {
+        for (const auto& bullet : game.bullets)
+            if (bullet.owner == 0 && bullet.life == Game::kBulletLife - 1) return bullet.direction;
+        assert(false && "Expected a newly fired bullet");
+        return fragfest::Vec{};
+    };
+    for (int shot = 0; shot < 18; ++shot) {
+        const int ticks = shot == 0 ? 1 : Game::kShotInterval;
+        assert(advance(game, pads, ticks) & Game::Shot);
+        assert(advance(repeat, pads, ticks) & Game::Shot);
+        const auto bullet = newest(game);
+        const auto sameShot = newest(repeat);
+        assert(bullet.x == sameShot.x && bullet.y == sameShot.y);
+        assert(game.fighters[0].aim.x == 1 && game.fighters[0].aim.y == 0);
+        assert(game.fighters[0].flash == Game::kRecoilTicks);
+        const float angle = std::fabs(std::atan2(bullet.y, bullet.x)) * (180.f / 3.14159265f);
+        const float limit = std::fmin(5.f, shot * (5.f / 6));
+        assert(angle <= limit + .001f);
+        if (shot >= 6) widestLate = std::fmax(widestLate, angle);
+    }
+    assert(widestLate > 3.5f);
+    pads[0].a = false;
+    assert(!(advance(game, pads, 15) & Game::Shot));
+    assert(!game.fighters[0].flash);
+    ++pads[0].aCount;
+    assert(advance(game, pads, 1) & Game::Shot);
+    assert(newest(game).x == 1 && newest(game).y == 0);
 }
 
 void rifleAndRespawn() {
@@ -137,7 +195,7 @@ void rifleAndRespawn() {
         auto& foe = game.fighters[1];
         me.feet = {40, Game::kFloor};
         foe.feet = {88, Game::kFloor};
-        me.aim = {1, 0};
+        me.facing = 1;
         for (int i = 0; i < 36 && !foe.dead; ++i) advance(game, pads, 1);
         assert(game.score[0] == 1 && foe.dead == Game::kRespawn);
         advance(game, pads, Game::kRespawn - 1);
@@ -182,6 +240,8 @@ void lateTradeAndWire() {
     assert(!advance(game, pads, Game::kRespawn) && game.fighters[0].dead && game.fighters[1].dead);
 
     game = fresh();
+    game.fighters[0].flash = Game::kRecoilTicks;
+    game.impact = {{53, 89}, Game::kImpactTicks, true};
     for (int i = 0; i < Game::kMaxBullets; ++i) {
         game.bullets[i] = {{52.25f + i, 88.125f}, {-.8f, -.6f}, uint8_t(i + 1), uint8_t(i % 2)};
     }
@@ -191,6 +251,8 @@ void lateTradeAndWire() {
     auto client = fresh(arcade::Mode::Client);
     arcade::Reader valid(packet.buf, packet.n);
     assert(client.decode(valid));
+    assert(client.impact.body && client.impact.ticks == Game::kImpactTicks);
+    assert(client.fighters[0].flash == Game::kRecoilTicks);
     arcade::Writer roundTrip;
     client.encode(roundTrip);
     assert(packet.n == roundTrip.n && std::memcmp(packet.buf, roundTrip.buf, packet.n) == 0);
@@ -212,7 +274,8 @@ void lateTradeAndWire() {
 int main() {
     controls();
     platformsAndCover();
+    rifleSpread();
     rifleAndRespawn();
     lateTradeAndWire();
-    std::puts("FragFest controls, platform combat, automatic reload, respawn, late trade and snapshots passed");
+    std::puts("FragFest controls, cross-level fire, cover, rifle spread, respawn and snapshots passed");
 }

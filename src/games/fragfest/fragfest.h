@@ -9,7 +9,7 @@ struct Vec {
     constexpr Vec(float x = 0, float y = 0) : x(x), y(y) {}
 };
 
-enum class Surface : uint8_t { Catwalk, Crate, Press };
+enum class Surface : uint8_t { Catwalk, Crate, Press, Panel };
 
 struct Block {
     int left, top, right, bottom;
@@ -22,6 +22,7 @@ public:
     static constexpr int kHalfBody = 5, kBodyHeight = 17, kShoulder = 11;
     static constexpr int kHealth = 100, kDamage = 22, kMagazine = 30, kWinScore = 5;
     static constexpr int kShotInterval = 6, kReload = 78, kBulletLife = 42;
+    static constexpr int kRecoilTicks = 6, kImpactTicks = 9;
     static constexpr int kRespawn = 180, kShield = 54, kSettle = 90;
     static constexpr int kMaxBullets = 2 * ((kBulletLife + kShotInterval - 1) / kShotInterval);
     static constexpr float kRunSpeed = 105, kBulletSpeed = 515;
@@ -51,10 +52,11 @@ public:
     struct Impact {
         Vec pos;
         uint8_t ticks;
-        Impact(Vec pos = {}, uint8_t ticks = 0) : pos(pos), ticks(ticks) {}
+        bool body;
+        Impact(Vec pos = {}, uint8_t ticks = 0, bool body = false) : pos(pos), ticks(ticks), body(body) {}
     };
 
-    static const Block blocks[15];
+    static const Block blocks[17];
 
     Fighter fighters[2];
     Bullet bullets[kMaxBullets];
@@ -84,8 +86,10 @@ private:
     arcade::Mode mode_ = arcade::Mode::Solo;
     arcade::MatchPhase phase_ = arcade::MatchPhase::Playing;
     uint32_t random_ = 1;
+    uint32_t spreadRandom_[2] = {};
     uint8_t settle_ = 0;
     uint8_t lastA_[2] = {}, lastB_[2] = {}, fireWait_[2] = {}, jumpBuffer_[2] = {};
+    uint8_t spread_[2] = {};
     bool suppressFire_[2] = {};
     PadInput localPad_;
     int viewLocal_ = 0;

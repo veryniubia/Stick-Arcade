@@ -1018,9 +1018,12 @@ static void testFragFestOverNetwork(float loss) {
         return f.feet.x > 54 && f.feet.y < 113 && f.aim.x < -.8f && f.aim.y < -.4f && f.facing == -1;
     }));
     client.in.pad.aim = 0;
-    client.in.pad.stickX = -100;
+    client.in.pad.stickX = 0;
     client.in.pad.stickY = 0;
-    link.run(120);
+    CHECK(link.runUntil(1000, [&] {
+        const auto& f = view.fighters[1];
+        return f.aim.x == -1 && f.aim.y == 0 && f.facing == -1;
+    }));
 
     for (int point = 1; point <= Frag::kWinScore; ++point) {
         game.fighters[0] = Frag::Fighter{};

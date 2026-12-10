@@ -89,13 +89,22 @@ void ground(int x, int y, int w, int h, int camera) {
 
 void structure(int x, int y, int w, int h, Surface kind) {
     auto& c = display::canvas();
-    c.fillRect(x, y, w, h, kInk);
     if (kind == Surface::Catwalk) {
         c.drawFastHLine(x, y, w, kMetalLight);
-        c.drawFastHLine(x + 1, y + 1, w - 2, kMetal);
-        for (int at = 3; at < w - 2; at += 8) {
-            c.drawLine(x + at, y + h - 2, x + at + 2, y + 2, rgb(137, 101, 58));
+        c.drawFastHLine(x, y + h - 1, w, kMetal);
+        for (int at = 1; at < w - 4; at += 7) {
+            c.drawLine(x + at, y + h - 2, x + at + 3, y + 1, kMetal);
         }
+        return;
+    }
+    c.fillRect(x, y, w, h, kInk);
+    if (kind == Surface::Panel) {
+        c.fillRect(x + 1, y + 1, w - 2, h - 2, rgb(99, 81, 62));
+        c.drawFastHLine(x + 1, y + 1, w - 2, kGold);
+        c.drawFastVLine(x + 1, y + 2, h - 3, kMetalLight);
+        for (int row = 5; row < h - 3; row += 4) c.drawFastHLine(x + 3, y + row, w - 5, kRust);
+        rivet(x + w - 4, y + 4);
+        rivet(x + 2, y + h - 4);
         return;
     }
     const bool press = kind == Surface::Press;
@@ -124,6 +133,23 @@ void muzzleFlash(int x, int y, bool large) {
     c.drawFastHLine(x - reach, y, reach * 2 + 1, kGold);
     c.drawFastVLine(x, y - reach + 1, reach * 2 - 1, kGold);
     c.fillRect(x - 1, y - 1, 3, 3, kWarmWhite);
+}
+
+void hitEffect(int x, int y, const Game::Impact& hit) {
+    auto& c = display::canvas();
+    const int age = Game::kImpactTicks - hit.ticks;
+    const int radius = 2 + age / 2;
+    if (hit.body) {
+        if (age < 3) c.fillRect(x - 1, y - 1, 3, 3, kWarmWhite);
+        c.drawPixel(x - radius, y + 1, kTeam[1]);
+        c.drawPixel(x + radius, y - 2, kPale[1]);
+        c.drawPixel(x, y - radius, kPale[1]);
+        return;
+    }
+    if (age < 3) muzzleFlash(x, y, true);
+    c.drawLine(x - radius - 2, y - radius + 1, x - radius, y - radius + 2, kGold);
+    c.drawLine(x + radius, y - 1, x + radius + 2, y - 2, kWarmWhite);
+    c.drawPixel(x + 1, y + radius, kGold);
 }
 
 void trooper(int x, int feet, const Game::Fighter& f, int team, uint32_t ms, bool local) {
@@ -157,22 +183,32 @@ void trooper(int x, int feet, const Game::Fighter& f, int team, uint32_t ms, boo
     c.fillRect(x + facing * 2 - 1, feet - 14 + helmet, 4, 1, kPale[team]);
 
     const int shoulder = feet - Game::kShoulder;
-    const float recoil = f.flash >= 3 ? 2.f : 0.f;
+    const float kick = float(f.flash) / Game::kRecoilTicks;
+    const float recoil = 3.f * kick * kick;
+    const float lift = 2.5f * kick * kick * (f.aim.x >= 0 ? 1 : -1);
     const int stockX = x + pixel(f.aim.x * (2 - recoil));
     const int stockY = shoulder + pixel(f.aim.y * (2 - recoil));
-    const int endX = x + pixel(f.aim.x * (11 - recoil));
-    const int endY = shoulder + pixel(f.aim.y * (11 - recoil));
+    const int endX = x + pixel(f.aim.x * (11 - recoil) + f.aim.y * lift);
+    const int endY = shoulder + pixel(f.aim.y * (11 - recoil) - f.aim.x * lift);
     c.drawLine(stockX, stockY + 1, endX, endY + 1, kInk);
     c.drawLine(stockX, stockY, endX, endY, kInk);
     c.drawLine(stockX, stockY - 1, endX, endY - 1, kMetalLight);
-    const int gripX = x + pixel(f.aim.x * 5);
-    const int gripY = shoulder + pixel(f.aim.y * 5);
+    const int gripX = x + pixel(f.aim.x * (5 - recoil));
+    const int gripY = shoulder + pixel(f.aim.y * (5 - recoil));
     c.fillRect(gripX - 1, gripY + 1, 2, 2, light);
     c.drawPixel(endX, endY, kMetalLight);
 
     if (f.flash) {
-        muzzleFlash(endX + pixel(f.aim.x * 3), endY + pixel(f.aim.y * 3), f.flash > 2);
-        c.drawPixel(x - facing * (5 + (4 - f.flash)), shoulder - 4 + f.flash, kGold);
+        const int age = Game::kRecoilTicks - f.flash;
+        const int puffX = endX + pixel(f.aim.x * (3 + age));
+        const int puffY = endY + pixel(f.aim.y * (3 + age)) - age / 2;
+        if (age < 2) {
+            muzzleFlash(puffX, puffY, age == 0);
+        } else {
+            c.drawPixel(puffX, puffY, age < 4 ? kMetalLight : kMetal);
+            c.drawPixel(puffX - facing * 2, puffY - 1, kMetal);
+        }
+        c.drawPixel(x - facing * (4 + age), shoulder - 4 + age * age / 5, kGold);
     }
     if (local) {
         const int sightX = x + pixel(f.aim.x * 23);
@@ -239,11 +275,11 @@ void drawPreview(int x, int y, int w, int h, uint32_t ms, bool lobby) {
     structure(x + w / 2 + 17, floor - 21, w / 4, 6, Surface::Catwalk);
     Game::Fighter left;
     left.aim = {.962f, -.273f};
-    left.flash = ms % 460 < 63 ? 4 : 0;
+    left.flash = ms % 460 < 63 ? Game::kRecoilTicks : 0;
     Game::Fighter right;
     right.aim = {-.962f, .273f};
     right.facing = -1;
-    right.flash = (ms + 230) % 460 < 63 ? 3 : 0;
+    right.flash = (ms + 230) % 460 < 63 ? Game::kRecoilTicks : 0;
     trooper(x + w / 4, floor, left, 0, ms, false);
     trooper(x + w * 4 / 5, floor - 21, right, 1, ms, false);
     const int flight = int(ms / 5 % 26);
@@ -284,7 +320,7 @@ void Game::draw(int local, const arcade::DrawCtx& ctx) {
                    bullet.owner ? kTeam[1] : kGold);
         c.drawPixel(x, y, kWarmWhite);
     }
-    if (impact.ticks) muzzleFlash(pixel(impact.pos.x) - camera, pixel(impact.pos.y), impact.ticks < 6);
+    if (impact.ticks) hitEffect(pixel(impact.pos.x) - camera, pixel(impact.pos.y), impact);
     const Fighter& foe = fighters[1 - local];
     const int foeX = pixel(foe.feet.x) - camera;
     if (!foe.dead && (foeX < 0 || foeX >= kW)) edgeArrow(foeX >= kW, 1 - local);
@@ -311,15 +347,15 @@ void Game::draw(int local, const arcade::DrawCtx& ctx) {
 
 void Game::sfx(uint32_t events) {
     using sound::Note;
-    static const Note shot[] = {{1160, 11}, {240, 24}}, clang[] = {{1830, 18}},
-        hit[] = {{310, 22}, {150, 26}}, down[] = {{210, 45}, {112, 80}},
+    static const Note shot[] = {{1460, 7}, {310, 15}, {168, 14}}, clang[] = {{2380, 9}, {1700, 17}},
+        hit[] = {{495, 12}, {185, 23}}, down[] = {{210, 45}, {112, 80}},
         jump[] = {{360, 12}, {530, 16}}, ready[] = {{740, 24}, {1140, 23}},
         win[] = {{650, 70}, {875, 70}, {1310, 115}}, lose[] = {{440, 70}, {330, 70}, {220, 115}};
     if (events & Finish) sound::play(winner() < 0 || winner() == viewLocal_ ? win : lose, 3, 5);
     else if (events & Knockout) sound::play(down, 2, 4);
     else if (events & BodyHit) sound::play(hit, 2, 3);
-    else if (events & Shot) sound::play(shot, 2, 2);
-    else if (events & SteelHit) sound::play(clang, 1, 1);
+    else if (events & SteelHit) sound::play(clang, 2, 2);
+    else if (events & Shot) sound::play(shot, 3, 2);
     else if (events & (Reloaded | Respawned)) sound::play(ready, 2, 2);
     else if (events & Jump) sound::play(jump, 2, 1);
 }
