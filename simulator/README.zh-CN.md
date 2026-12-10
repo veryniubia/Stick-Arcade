@@ -46,7 +46,7 @@ python simulator/run.py --no-build
 
 暂停会冻结虚拟时间。A/B 面板按钮产生约 100 ms 短按；持续按键请使用键盘。失去窗口焦点时释放键盘，双窗口测试时避免出现卡住的按键。
 
-FragFest 使用左右方向键移动、WASD 瞄准、Z 开火、X 跳跃。选中 FragFest 卡片前打开 **Joystick2 connected**。
+FragFest 使用 A/D 移动、W 跳跃、S 下蹲、左右方向键模拟倾斜瞄准，Z 攻击，Space 换弹。选中 FragFest 卡片前打开 **Joystick2 connected**。
 
 ## 双设备联机
 

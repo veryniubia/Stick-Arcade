@@ -9,7 +9,17 @@ struct Vec {
     constexpr Vec(float x = 0, float y = 0) : x(x), y(y) {}
 };
 
-enum class Surface : uint8_t { Catwalk, Crate, Press, Panel };
+enum class Surface : uint8_t { Catwalk, Crate, Press };
+enum class Weapon : uint8_t { Rifle, Sniper, Shotgun, Pistol, Knife };
+
+struct WeaponSpec {
+    const char* label;
+    uint8_t magazine, damage, interval, reload, life;
+    int speed, viewWidth, sightLength;
+};
+
+Weapon weaponAt(int score);
+const WeaponSpec& weaponSpec(Weapon weapon);
 
 struct Block {
     int left, top, right, bottom;
@@ -19,13 +29,13 @@ struct Block {
 class Game final : public arcade::IGame {
 public:
     static constexpr int kWidth = 640, kFloor = 121, kCeiling = 31;
-    static constexpr int kHalfBody = 5, kBodyHeight = 17, kShoulder = 11;
-    static constexpr int kHealth = 100, kDamage = 22, kMagazine = 30, kWinScore = 5;
-    static constexpr int kShotInterval = 6, kReload = 78, kBulletLife = 42;
+    static constexpr int kHalfBody = 5, kBodyHeight = 17, kShoulder = 11, kCrouchDrop = 5;
+    static constexpr int kHealth = 100, kWinScore = 5, kKnifeReach = 18, kRifleMagazine = 16;
     static constexpr int kRecoilTicks = 6, kImpactTicks = 9;
     static constexpr int kRespawn = 180, kShield = 54, kSettle = 90;
-    static constexpr int kMaxBullets = 2 * ((kBulletLife + kShotInterval - 1) / kShotInterval);
-    static constexpr float kRunSpeed = 105, kBulletSpeed = 515;
+    // At most six rifle rounds per player, plus rounds carried over across a weapon change.
+    static constexpr int kMaxBullets = 18;
+    static constexpr float kRunSpeed = 105;
 
     enum Event : uint8_t {
         Shot = 1, Jump = 2, SteelHit = 4, BodyHit = 8,
@@ -37,9 +47,11 @@ public:
         Vec aim{1, 0};
         Vec velocity;
         int8_t facing = 1;
-        bool grounded = true;
-        uint8_t health = kHealth, ammo = kMagazine, reload = 0, dead = 0;
+        bool grounded = true, crouched = false;
+        uint8_t health = kHealth, ammo = kRifleMagazine, reload = 0, dead = 0;
         uint8_t shield = 0, flash = 0, hurt = 0;
+        int height() const { return kBodyHeight - (crouched ? kCrouchDrop : 0); }
+        Vec shoulder() const { return {feet.x, feet.y - kShoulder + (crouched ? kCrouchDrop : 0)}; }
     };
 
     struct Bullet {
@@ -47,13 +59,15 @@ public:
         Vec direction;
         uint8_t life = 0;
         uint8_t owner = 0;
+        Weapon weapon = Weapon::Rifle;
     };
 
     struct Impact {
         Vec pos;
         uint8_t ticks;
-        bool body;
-        Impact(Vec pos = {}, uint8_t ticks = 0, bool body = false) : pos(pos), ticks(ticks), body(body) {}
+        bool body, head;
+        Impact(Vec pos = {}, uint8_t ticks = 0, bool body = false, bool head = false)
+            : pos(pos), ticks(ticks), body(body), head(head) {}
     };
 
     static const Block blocks[17];
@@ -74,12 +88,13 @@ public:
     void draw(int local, const arcade::DrawCtx& ctx) override;
     void sfx(uint32_t events) override;
     int winner() const;
+    static float sightDistance(const Fighter& fighter, Weapon weapon);
 
 private:
-    static void aimWithStick(Fighter& fighter, const PadInput& input);
+    static void aimFromPad(Fighter& fighter, const PadInput& input);
     void place(int i, Vec feet, int8_t facing, uint8_t shield);
     void respawn(int i);
-    uint32_t move(Fighter& fighter, float aim, bool jump, float dt);
+    uint32_t move(Fighter& fighter, int stickX, bool crouch, bool jump, float dt);
     bool fire(int i);
     uint32_t advanceBullets(float dt);
 
@@ -88,11 +103,13 @@ private:
     uint32_t random_ = 1;
     uint32_t spreadRandom_[2] = {};
     uint8_t settle_ = 0;
-    uint8_t lastA_[2] = {}, lastB_[2] = {}, fireWait_[2] = {}, jumpBuffer_[2] = {};
+    uint8_t lastA_[2] = {}, lastReload_[2] = {}, fireWait_[2] = {}, jumpBuffer_[2] = {};
     uint8_t spread_[2] = {};
-    bool suppressFire_[2] = {};
+    bool suppressFire_[2] = {}, jumpHeld_[2] = {}, knifeSwing_[2] = {};
     PadInput localPad_;
     int viewLocal_ = 0;
+    float viewWidth_ = 240;
+    uint32_t lastDrawMs_ = 0;
 };
 
 }  // namespace fragfest

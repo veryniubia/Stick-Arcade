@@ -1009,31 +1009,39 @@ static void testFragFestOverNetwork(float loss) {
     CHECK(link.runUntil(10000, [&] { return bothPlaying(link); }));
 
     game.fighters[1].feet = {53, Frag::kFloor};
-    client.in.pad.aim = 32;
+    client.in.pad.aim = -60;
     client.in.pad.stickX = -90;
-    client.in.pad.stickY = 55;
-    ++client.in.pad.bCount;
+    client.in.pad.stickY = 100;
     CHECK(link.runUntil(1000, [&] {
         const auto& f = view.fighters[1];
-        return f.feet.x > 54 && f.feet.y < 113 && f.aim.x < -.8f && f.aim.y < -.4f && f.facing == -1;
+        return f.feet.x < 52 && f.feet.y < 113 && f.aim.x < -.4f && f.aim.y < -.7f && f.facing == -1;
     }));
     client.in.pad.aim = 0;
     client.in.pad.stickX = 0;
-    client.in.pad.stickY = 0;
+    client.in.pad.stickY = -100;
     CHECK(link.runUntil(1000, [&] {
         const auto& f = view.fighters[1];
-        return f.aim.x == -1 && f.aim.y == 0 && f.facing == -1;
+        return f.aim.x == -1 && f.aim.y == 0 && f.facing == -1 && f.crouched;
     }));
+    client.in.pad.stickY = 0;
+    game.fighters[1].ammo = 12;
+    ++client.in.pad.jumpCount;
+    CHECK(link.runUntil(1000, [&] { return view.fighters[1].reload != 0; }));
+    CHECK(!view.fighters[1].crouched && view.fighters[1].ammo == 12);
+    CHECK(link.runUntil(2000, [&] { return view.fighters[1].ammo == 16; }));
 
     for (int point = 1; point <= Frag::kWinScore; ++point) {
         game.fighters[0] = Frag::Fighter{};
         game.fighters[0].feet = {40, Frag::kFloor};
-        game.fighters[0].health = Frag::kDamage;
-        game.fighters[1].feet = {90, Frag::kFloor};
+        game.fighters[0].health = 20;
+        game.fighters[1].feet = {point == Frag::kWinScore ? 55.f : 90.f, Frag::kFloor};
+        game.fighters[1].facing = -1;
         game.fighters[1].velocity = {};
         ++client.in.pad.aCount;
         CHECK(link.runUntil(1800, [&] { return view.score[1] == point; }));
         CHECK(game.score[1] == point && view.fighters[0].dead != 0);
+        CHECK(view.fighters[1].ammo == fragfest::weaponSpec(fragfest::weaponAt(point)).magazine);
+        if (point < Frag::kWinScore) CHECK(link.runUntil(4400, [&] { return !view.fighters[0].dead; }));
     }
     CHECK(link.runUntil(2000, [&] { return view.phase() == MatchPhase::MatchEnd; }));
     CHECK(view.winner() == 1 && game.winner() == 1);

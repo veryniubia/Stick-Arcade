@@ -48,7 +48,7 @@ Stick Arcade 是为 **M5Stack StickS3** 制作的开源体感游戏合集。双�
 
 ### FragFest · 铆钉工厂横版射击 · 需要外接摇杆
 
-倾斜移动，摇杆瞄准，A 自动步枪，B 跳跃。在滚动镜头下穿梭于走道和钢铁掩体，击倒后 3 秒随机复活，先到 5 分并领先者获胜。[玩法说明](docs/fragfest.zh-CN.md)
+用摇杆移动、跳跃、下蹲，倾斜瞄准，按 A 攻击。每次击倒换下一把武器，倒下后 3 秒随机复活并保留进度。用小刀拿下最后一分。[玩法说明](docs/fragfest.zh-CN.md)
 
 以上均为游戏在 StickS3 模拟器中运行时的截图。
 
@@ -105,7 +105,7 @@ Line up a shot through the gate of a desert old town. Move with the joystick, tu
 
 ### FragFest · Rivet factory platform shooter · Joystick required
 
-Tilt to move, aim with the joystick, hold A to fire the automatic rifle, and press B to jump. Fight across a scrolling factory arena with steel cover and elevated catwalks. Respawn three seconds after a knockout and reach five points with a lead to win.
+Move, jump, and crouch with the joystick, tilt to aim, and press A to attack. Each knockout advances your weapon. Respawn after three seconds with your current weapon and finish the match with the knife.
 
 All screenshots were captured in the StickS3 simulator.
 

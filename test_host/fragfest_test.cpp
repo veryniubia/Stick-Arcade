@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 void fragfest::Game::draw(int, const arcade::DrawCtx&) {}
 void fragfest::Game::sfx(uint32_t) {}
@@ -11,6 +12,10 @@ void fragfest::Game::sfx(uint32_t) {}
 namespace {
 
 using fragfest::Game;
+using fragfest::Vec;
+using fragfest::Weapon;
+using fragfest::weaponAt;
+using fragfest::weaponSpec;
 using arcade::MatchPhase;
 constexpr float kTick = 1.f / 60;
 
@@ -20,239 +25,279 @@ Game fresh(arcade::Mode mode = arcade::Mode::Host) {
     return game;
 }
 
-uint32_t advance(Game& game, const PadInput (&pads)[2], int ticks) {
+uint32_t advance(Game& game, const PadInput (&pads)[2], int ticks = 1) {
     uint32_t events = 0;
     for (int i = 0; i < ticks; ++i) events |= game.step(kTick, pads);
     return events;
 }
 
+void setTier(Game& game, int player, int score) {
+    game.score[player] = static_cast<uint8_t>(score);
+    game.fighters[player].ammo = weaponSpec(weaponAt(score)).magazine;
+}
+
+void putBullet(Game& game, int slot, int owner, Weapon weapon, Vec pos, Vec aim = {1, 0}) {
+    auto& bullet = game.bullets[slot];
+    bullet.pos = pos;
+    bullet.direction = aim;
+    bullet.owner = static_cast<uint8_t>(owner);
+    bullet.weapon = weapon;
+    bullet.life = weaponSpec(weapon).life;
+}
+
 void controls() {
     auto game = fresh();
-    assert(game.fighters[0].feet.x < 120 && game.fighters[1].feet.x > 520);
-    assert(game.fighters[0].aim.x == 1 && game.fighters[0].aim.y == 0);
-    assert(game.fighters[1].aim.x == -1 && game.fighters[1].aim.y == 0);
-    PadInput pads[2] = {};
     auto& me = game.fighters[0];
-    const float startX = me.feet.x;
-    pads[0].aim = 32;
-    pads[0].stickX = -80;
-    pads[0].stickY = 60;
-    ++pads[0].aCount;
+    assert(me.feet.x < 120 && game.fighters[1].feet.x > 520);
+    PadInput pads[2] = {};
+    assert(me.aim.x == 1 && me.aim.y == 0 && game.fighters[1].aim.x == -1);
+
     ++pads[0].bCount;
-    assert((advance(game, pads, 1) & (Game::Shot | Game::Jump)) == (Game::Shot | Game::Jump));
-    assert(me.feet.x > startX && me.feet.y < Game::kFloor);
-    assert(me.facing == -1 && std::fabs(me.aim.x + .8f) < .001f && std::fabs(me.aim.y + .6f) < .001f);
-    assert(game.bullets[0].pos.x < me.feet.x && game.bullets[0].direction.y < 0);
-    pads[0].stickX = 2;
-    pads[0].stickY = 5;
-    pads[0].aim = 0;
-    advance(game, pads, 10);
-    assert(me.facing == -1 && me.aim.x == -1 && me.aim.y == 0);
+    advance(game, pads);
+    assert(me.grounded && me.feet.y == Game::kFloor);
+    pads[0].aim = 90;
+    advance(game, pads, 4);
+    assert(me.feet.x == 51 && std::fabs(me.aim.x) < .001f && me.aim.y < -.99f);
+    pads[0].stickX = -85;
+    advance(game, pads);
+    assert(me.feet.x < 51 && me.facing == -1 && me.aim.y > .99f);
     pads[0].stickX = 0;
+    pads[0].aim = -90;
+    advance(game, pads);
+    assert(me.facing == -1 && me.aim.y < -.99f);
+    pads[0].aim = 4;
+    advance(game, pads);
+    assert(me.aim.x == -1 && me.aim.y == 0);
+
     pads[0].stickY = -100;
-    advance(game, pads, 1);
-    assert(me.facing == -1 && me.aim.x == 0 && me.aim.y > .99f);
-    pads[0].stickY = 0;
-    advance(game, pads, 1);
-    assert(me.facing == -1 && me.aim.x == -1 && me.aim.y == 0);
+    advance(game, pads);
+    assert(me.crouched && me.height() == 12 && me.shoulder().y == Game::kFloor - 6);
     pads[0].stickX = 100;
+    advance(game, pads, 8);
+    assert(me.crouched && me.facing == 1 && me.velocity.x < Game::kRunSpeed * .5f);
+
+    me.feet = {65, Game::kFloor};
+    me.velocity = {};
+    pads[0].stickX = 0;
+    pads[0].stickY = 100;
+    assert(advance(game, pads) & Game::Jump);
+    assert(!me.crouched && !me.grounded);
+    assert(!(advance(game, pads, 60) & Game::Jump));
+    assert(me.grounded && me.feet.y == 76);
     pads[0].stickY = 0;
-    advance(game, pads, 1);
-    assert(me.facing == 1 && me.aim.x > .99f);
+    advance(game, pads);
+    pads[0].stickY = 100;
+    assert(advance(game, pads) & Game::Jump);
 
     auto solo = fresh(arcade::Mode::Solo);
-    const float dummyX = solo.fighters[1].feet.x;
     pads[0] = {};
     pads[1].a = true;
     pads[1].aim = -80;
     pads[1].stickX = -100;
-    ++pads[1].bCount;
+    pads[1].stickY = 100;
     assert(!advance(solo, pads, 30));
-    assert(solo.fighters[1].feet.x == dummyX && solo.fighters[1].ammo == Game::kMagazine);
+    assert(solo.fighters[1].feet.x == 589 && solo.fighters[1].ammo == 16);
 }
 
-void platformsAndCover() {
+void coverAndHitRegions() {
     auto game = fresh();
     PadInput pads[2] = {};
     auto& me = game.fighters[0];
     auto& foe = game.fighters[1];
-    ++pads[0].bCount;
-    advance(game, pads, 40);
-    assert(me.grounded && me.feet.y == 76);
-    me.feet = {190, 86};
-    ++pads[0].bCount;
-    advance(game, pads, 40);
-    assert(me.grounded && me.feet.y == 48);
-
     me.feet = {85, Game::kFloor};
     foe.feet = {150, Game::kFloor};
-    pads[0].aim = 32;
-    advance(game, pads, 24);
-    assert(me.feet.x == 106 - Game::kHalfBody);
-    me.feet = {85, Game::kFloor};
-    pads[0].aim = 0;
     ++pads[0].aCount;
-    assert(advance(game, pads, 20) & Game::SteelHit);
-    assert(foe.health == Game::kHealth && game.impact.pos.x == 106 && !game.impact.body);
+    assert(advance(game, pads, 12) & Game::SteelHit);
+    assert(foe.health == 100 && game.impact.pos.x == 106 && !game.impact.body);
+    assert(Game::sightDistance(me, Weapon::Rifle) == 21);
 
-    // A shot across the gap between the crate and the catwalk hits the raised target.
-    me.feet = {82, 76};
-    foe.feet = {156, 86};
-    pads[0].stickX = 100;
-    pads[0].stickY = -14;
-    ++pads[0].aCount;
-    assert(advance(game, pads, 10) & Game::BodyHit);
-    assert(foe.health == Game::kHealth - Game::kDamage && game.impact.body);
-
-    // A standing opponent can be hit through the grate from above and below.
     me.feet = {55, 76};
     foe.feet = {55, Game::kFloor};
-    pads[0].stickX = 0;
-    pads[0].stickY = -100;
+    pads[0].aim = -90;
     ++pads[0].aCount;
-    assert(advance(game, pads, 10) & Game::BodyHit);
-    assert(foe.health == Game::kHealth - 2 * Game::kDamage && game.impact.body);
-    pads[1].stickY = 100;
+    assert(advance(game, pads, 12) & Game::BodyHit);
+    assert(foe.health == 60 && game.impact.head);
+    pads[1].aim = -90;
     ++pads[1].aCount;
-    assert(advance(game, pads, 10) & Game::BodyHit);
-    assert(me.health == Game::kHealth - Game::kDamage);
+    assert(advance(game, pads, 12) & Game::BodyHit);
+    assert(me.health == 80 && !game.impact.head);
 
-    // The solid panel stops a shot across the upper lanes.
-    me.feet = {270, 72};
+    me.feet = {262, 72};
     foe.feet = {320, 64};
-    pads[0].stickY = 0;
+    pads[0].aim = 0;
     ++pads[0].aCount;
-    assert(advance(game, pads, 10) & Game::SteelHit);
-    assert(foe.health == Game::kHealth - 2 * Game::kDamage && game.impact.pos.x == 284 && !game.impact.body);
-
+    assert(advance(game, pads, 12) & Game::SteelHit);
+    assert(foe.health == 60 && game.impact.pos.x == 272);
     me.feet = {275, Game::kFloor};
     foe.feet = {356, Game::kFloor};
     ++pads[0].aCount;
-    assert(advance(game, pads, 10) & Game::SteelHit);
-    assert(foe.health == Game::kHealth - 2 * Game::kDamage && game.impact.pos.x == 300 && !game.impact.body);
+    assert(advance(game, pads, 12) & Game::SteelHit);
+    assert(foe.health == 60 && game.impact.pos.x == 300);
+
+    game = fresh();
+    foe.feet = {70, Game::kFloor};
+    pads[0] = {};
+    pads[1] = {};
+    pads[1].stickY = -100;
+    putBullet(game, 0, 0, Weapon::Sniper, {62, Game::kFloor - 15.f});
+    assert(!(advance(game, pads) & Game::BodyHit));
+    assert(foe.crouched && foe.health == 100);
+    putBullet(game, 0, 0, Weapon::Sniper, {62, Game::kFloor - 9.f});
+    assert(advance(game, pads) & Game::Knockout);
+    assert(game.impact.head);
 }
 
-void rifleSpread() {
+void weaponDamage() {
+    const Weapon guns[] = {Weapon::Rifle, Weapon::Sniper, Weapon::Shotgun, Weapon::Pistol};
+    const int bodyDamage[] = {20, 50, 20, 34};
+    bool head = false;
+    for (const int height : {9, 15}) {
+        for (int gun = 0; gun < 4; ++gun) {
+            auto game = fresh();
+            const PadInput pads[2] = {};
+            game.fighters[1].feet = {50, Game::kFloor};
+            putBullet(game, 0, 0, guns[gun], {42, float(Game::kFloor - height)});
+            assert(advance(game, pads) & Game::BodyHit);
+            assert(game.impact.head == head);
+            assert(game.fighters[1].health == 100 - bodyDamage[gun] * (head ? 2 : 1));
+        }
+        head = true;
+    }
     auto game = fresh();
-    auto repeat = fresh();
+    game.fighters[1].feet = {50, Game::kFloor};
+    const PadInput neutral[2] = {};
+    for (int i = 0; i < 4; ++i) putBullet(game, i, 0, Weapon::Shotgun, {42, 113});
+    assert(advance(game, neutral) & Game::BodyHit);
+    assert(game.fighters[1].health == 20);
+
+    game = fresh();
+    setTier(game, 0, 2);
     PadInput pads[2] = {};
     pads[0].a = true;
-    float widestLate = 0;
-    const auto newest = [](const Game& game) {
-        for (const auto& bullet : game.bullets)
-            if (bullet.owner == 0 && bullet.life == Game::kBulletLife - 1) return bullet.direction;
-        assert(false && "Expected a newly fired bullet");
-        return fragfest::Vec{};
-    };
-    for (int shot = 0; shot < 18; ++shot) {
-        const int ticks = shot == 0 ? 1 : Game::kShotInterval;
-        assert(advance(game, pads, ticks) & Game::Shot);
-        assert(advance(repeat, pads, ticks) & Game::Shot);
-        const auto bullet = newest(game);
-        const auto sameShot = newest(repeat);
-        assert(bullet.x == sameShot.x && bullet.y == sameShot.y);
-        assert(game.fighters[0].aim.x == 1 && game.fighters[0].aim.y == 0);
-        assert(game.fighters[0].flash == Game::kRecoilTicks);
-        const float angle = std::fabs(std::atan2(bullet.y, bullet.x)) * (180.f / 3.14159265f);
-        const float limit = std::fmin(5.f, shot * (5.f / 6));
-        assert(angle <= limit + .001f);
-        if (shot >= 6) widestLate = std::fmax(widestLate, angle);
-    }
-    assert(widestLate > 3.5f);
-    pads[0].a = false;
-    assert(!(advance(game, pads, 15) & Game::Shot));
-    assert(!game.fighters[0].flash);
     ++pads[0].aCount;
-    assert(advance(game, pads, 1) & Game::Shot);
-    assert(newest(game).x == 1 && newest(game).y == 0);
+    assert(advance(game, pads) & Game::Shot);
+    assert(game.fighters[0].ammo == 5);
+    int count = 0;
+    for (const auto& b : game.bullets) if (b.life && b.weapon == Weapon::Shotgun) ++count;
+    assert(count == 4);
+    assert(!(advance(game, pads, 65) & Game::Shot));
 }
 
-void rifleAndRespawn() {
+void rifleAndReload() {
     auto game = fresh();
     PadInput pads[2] = {};
+    const auto& spec = weaponSpec(Weapon::Rifle);
     pads[0].a = true;
     ++pads[0].aCount;
     game.prime(pads);
     assert(!(advance(game, pads, 8) & Game::Shot));
     pads[0].a = false;
-    advance(game, pads, 1);
+    advance(game, pads);
     pads[0].a = true;
-    auto& me = game.fighters[0];
-    constexpr int burst = (Game::kMagazine - 1) * Game::kShotInterval + 1;
-    advance(game, pads, burst - 1);
-    assert(me.ammo == 1 && !me.reload);
-    assert(advance(game, pads, 1) & Game::Shot);
-    assert(!me.ammo && me.reload == Game::kReload);
-    assert(!(advance(game, pads, Game::kReload - 1) & Game::Shot));
-    const uint32_t resumed = advance(game, pads, 1);
-    assert((resumed & (Game::Reloaded | Game::Shot)) == (Game::Reloaded | Game::Shot));
-    assert(me.ammo == Game::kMagazine - 1);
-
-    fragfest::Vec firstSpawn;
-    bool varied = false;
-    for (uint32_t seed = 1; seed <= 12; ++seed) {
-        game.begin(arcade::Mode::Host, seed);
-        auto& foe = game.fighters[1];
-        me.feet = {40, Game::kFloor};
-        foe.feet = {88, Game::kFloor};
-        me.facing = 1;
-        for (int i = 0; i < 36 && !foe.dead; ++i) advance(game, pads, 1);
-        assert(game.score[0] == 1 && foe.dead == Game::kRespawn);
-        advance(game, pads, Game::kRespawn - 1);
-        assert(foe.dead == 1 && game.score[0] == 1);
-        assert(advance(game, pads, 1) & Game::Respawned);
-        assert(!foe.dead && foe.health == Game::kHealth && foe.ammo == Game::kMagazine && foe.shield);
-        assert(std::fabs(foe.feet.x - me.feet.x) >= 165);
-        if (seed == 1) firstSpawn = foe.feet;
-        else varied |= foe.feet.x != firstSpawn.x || foe.feet.y != firstSpawn.y;
+    float widestLate = 0;
+    for (int shot = 0; shot < 16; ++shot) {
+        if (shot) assert(!(advance(game, pads, spec.interval - 1) & Game::Shot));
+        assert(advance(game, pads) & Game::Shot);
+        const Game::Bullet* newest = nullptr;
+        for (const auto& b : game.bullets)
+            if (b.life == spec.life - 1) newest = &b;
+        assert(newest);
+        if (!shot) assert(newest->direction.x == 1 && newest->direction.y == 0);
+        const float angle = std::fabs(std::atan2(newest->direction.y, newest->direction.x)) * (180.f / 3.14159265f);
+        const float limit = std::fmin(5.f, shot * (20.f / 22));
+        assert(angle <= limit + .001f);
+        if (shot >= 6) widestLate = std::fmax(widestLate, angle);
     }
-    assert(varied);
+    assert(widestLate > 3.5f && game.fighters[0].reload == spec.reload);
+    pads[0].a = false;
+    assert(advance(game, pads, spec.reload) & Game::Reloaded);
+    assert(game.fighters[0].ammo == 16);
+
+    ++pads[0].aCount;
+    assert(advance(game, pads) & Game::Shot);
+    assert(game.fighters[0].ammo == 15);
+    pads[0].stickY = 100;  // Press-axis nudge is ignored in favor of the latched neutral sample.
+    ++pads[0].jumpCount;
+    assert(!(advance(game, pads) & Game::Jump));
+    assert(game.fighters[0].reload == spec.reload);
+    pads[0].stickY = 0;
+    assert(!(advance(game, pads, spec.reload - 1) & Game::Reloaded));
+    assert(advance(game, pads) & Game::Reloaded);
+    assert(game.fighters[0].ammo == 16);
 }
 
-void lateTradeAndWire() {
-    auto trade = fresh();
-    PadInput simultaneous[2] = {};
-    trade.fighters[0].feet = {40, Game::kFloor};
-    trade.fighters[1].feet = {63, Game::kFloor};
-    trade.fighters[0].health = trade.fighters[1].health = Game::kDamage;
-    ++simultaneous[0].aCount;
-    ++simultaneous[1].aCount;
-    assert(advance(trade, simultaneous, 3) & Game::Knockout);
-    assert(trade.score[0] == 1 && trade.score[1] == 1);
-    assert(trade.fighters[0].dead == trade.fighters[1].dead);
-
+void progressionAndSettlement() {
     auto game = fresh();
     PadInput pads[2] = {};
-    game.fighters[0].feet = {40, Game::kFloor};
-    game.fighters[1].feet = {92, Game::kFloor};
-    game.fighters[0].health = game.fighters[1].health = 10;
-    game.score[0] = game.score[1] = 4;
-    game.bullets[0] = {{84, 110}, {1, 0}, 15, 0};
-    game.bullets[1] = {{91, 110}, {-1, 0}, 15, 1};
-    assert(advance(game, pads, 1) & Game::Knockout);
-    assert(game.phase() == MatchPhase::RoundEnd && game.score[0] == 5 && game.score[1] == 4);
-    pads[0].a = pads[1].a = true;
-    assert(!(advance(game, pads, 8) & Game::Shot));
-    assert(game.score[1] == 5 && game.fighters[0].dead);
-    assert(advance(game, pads, Game::kSettle - 8) & Game::Finish);
-    assert(game.phase() == MatchPhase::MatchEnd && game.winner() == -1);
-    assert(game.fighters[0].ammo == Game::kMagazine && game.fighters[1].ammo == Game::kMagazine);
-    assert(!advance(game, pads, Game::kRespawn) && game.fighters[0].dead && game.fighters[1].dead);
+    const Weapon guns[] = {Weapon::Rifle, Weapon::Sniper, Weapon::Shotgun, Weapon::Pistol};
+    for (int point = 0; point < 4; ++point) {
+        auto& foe = game.fighters[1];
+        foe = Game::Fighter{};
+        foe.feet = {75, Game::kFloor};
+        foe.health = 20;
+        game.fighters[0].reload = 15;
+        putBullet(game, 0, 0, guns[point], {68, 111});
+        assert(advance(game, pads) & Game::Knockout);
+        assert(game.score[0] == point + 1 && foe.dead == Game::kRespawn);
+        assert(game.fighters[0].ammo == weaponSpec(weaponAt(point + 1)).magazine && !game.fighters[0].reload);
+        advance(game, pads, Game::kRespawn - 1);
+        assert(foe.dead == 1);
+        assert(advance(game, pads) & Game::Respawned);
+        assert(foe.health == 100 && foe.ammo == 16 && foe.shield);
+    }
+
+    game.fighters[0].feet = {30, Game::kFloor};
+    game.fighters[1].feet = {72, Game::kFloor};
+    game.fighters[1].health = 20;
+    game.fighters[1].shield = 0;
+    putBullet(game, 0, 0, Weapon::Pistol, {65, 111});
+    assert(advance(game, pads) & Game::Knockout);
+    assert(game.score[0] == 4 && game.phase() == MatchPhase::Playing);
 
     game = fresh();
-    game.fighters[0].flash = Game::kRecoilTicks;
-    game.impact = {{53, 89}, Game::kImpactTicks, true};
-    for (int i = 0; i < Game::kMaxBullets; ++i) {
-        game.bullets[i] = {{52.25f + i, 88.125f}, {-.8f, -.6f}, uint8_t(i + 1), uint8_t(i % 2)};
-    }
+    setTier(game, 0, 4);
+    setTier(game, 1, 4);
+    game.fighters[0].feet = {40, Game::kFloor};
+    game.fighters[1].feet = {58, Game::kFloor};
+    ++pads[0].aCount;
+    ++pads[1].aCount;
+    assert(advance(game, pads) & Game::Knockout);
+    assert(game.score[0] == 5 && game.score[1] == 5);
+    assert(game.phase() == MatchPhase::RoundEnd);
+    assert(advance(game, pads, Game::kSettle) & Game::Finish);
+    assert(game.phase() == MatchPhase::MatchEnd && game.winner() == -1);
+
+    game = fresh();
+    pads[0] = {};
+    pads[1] = {};
+    setTier(game, 1, 2);
+    game.fighters[1].feet = {75, Game::kFloor};
+    game.fighters[1].health = 20;
+    putBullet(game, 0, 0, Weapon::Rifle, {68, 111});
+    assert(advance(game, pads) & Game::Knockout);
+    advance(game, pads, Game::kRespawn);
+    assert(game.score[1] == 2 && game.fighters[1].ammo == 6);
+}
+
+void snapshots() {
+    auto game = fresh();
+    game.fighters[0].crouched = true;
+    game.fighters[0].reload = 22;
+    game.fighters[0].ammo = 8;
+    game.fighters[1].flash = Game::kRecoilTicks;
+    game.impact = {{53, 89}, Game::kImpactTicks, true, true};
+    setTier(game, 1, 1);
+    for (int i = 0; i < Game::kMaxBullets; ++i)
+        putBullet(game, i, i % 2, static_cast<Weapon>(i % 4), {52.25f + i, 88.125f}, {-.8f, -.6f});
+
     arcade::Writer packet;
     game.encode(packet);
     assert(packet.n == 10 + 2 * 18 + Game::kMaxBullets * 10 && packet.n + 20 <= arcade::kMaxPacket);
     auto client = fresh(arcade::Mode::Client);
     arcade::Reader valid(packet.buf, packet.n);
     assert(client.decode(valid));
-    assert(client.impact.body && client.impact.ticks == Game::kImpactTicks);
-    assert(client.fighters[0].flash == Game::kRecoilTicks);
+    assert(client.impact.head && client.fighters[0].crouched && client.fighters[0].reload == 22);
+    assert(client.bullets[2].weapon == Weapon::Shotgun && client.fighters[1].ammo == 5);
     arcade::Writer roundTrip;
     client.encode(roundTrip);
     assert(packet.n == roundTrip.n && std::memcmp(packet.buf, roundTrip.buf, packet.n) == 0);
@@ -260,22 +305,22 @@ void lateTradeAndWire() {
         arcade::Reader shortPacket(packet.buf, bytes);
         assert(!client.decode(shortPacket));
     }
-    packet.buf[packet.n - 1] = 2; // Invalid projectile owner.
+    packet.buf[packet.n - 1] = 0xff;
     arcade::Reader corrupt(packet.buf, packet.n);
     assert(!client.decode(corrupt));
     arcade::Writer after;
     client.encode(after);
     assert(after.n == roundTrip.n && std::memcmp(after.buf, roundTrip.buf, after.n) == 0);
-    assert(!advance(client, pads, 60));
 }
 
 }  // namespace
 
 int main() {
     controls();
-    platformsAndCover();
-    rifleSpread();
-    rifleAndRespawn();
-    lateTradeAndWire();
-    std::puts("FragFest controls, cross-level fire, cover, rifle spread, respawn and snapshots passed");
+    coverAndHitRegions();
+    weaponDamage();
+    rifleAndReload();
+    progressionAndSettlement();
+    snapshots();
+    std::puts("FragFest arms race, controls, aiming, hit regions, cover, weapons, reloads and snapshots passed");
 }

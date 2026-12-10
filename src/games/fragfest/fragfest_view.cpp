@@ -14,6 +14,9 @@ namespace {
 using fragfest::Game;
 using fragfest::Surface;
 using fragfest::Vec;
+using fragfest::Weapon;
+using fragfest::weaponAt;
+using fragfest::weaponSpec;
 using platform::rgb;
 
 constexpr int kW = platform::kScreenW, kH = platform::kScreenH;
@@ -26,6 +29,31 @@ constexpr uint16_t kShade[] = {rgb(24, 121, 139), rgb(158, 45, 72)};
 constexpr uint16_t kPale[] = {rgb(194, 255, 240), rgb(255, 205, 164)};
 
 int pixel(float v) { return static_cast<int>(std::lround(v)); }
+
+struct Camera {
+    float left, scale, yOffset;
+    int x(float world) const { return pixel((world - left) * scale); }
+    int y(float world) const { return pixel(yOffset + world * scale); }
+};
+
+// Scale the pixel parts of a soldier around the feet. HUD and map decoration stay screen-sized.
+struct SoldierCanvas {
+    int x, y;
+    float scale;
+    int sx(int at) const { return x + pixel((at - x) * scale); }
+    int sy(int at) const { return y + pixel((at - y) * scale); }
+    void fillRect(int left, int top, int width, int height, uint16_t color) const {
+        if (width <= 0 || height <= 0) return;
+        const int x0 = sx(left), y0 = sy(top);
+        display::canvas().fillRect(x0, y0, std::max(1, sx(left + width) - x0), std::max(1, sy(top + height) - y0), color);
+    }
+    void drawPixel(int x, int y, uint16_t color) const { display::canvas().drawPixel(sx(x), sy(y), color); }
+    void drawLine(int x0, int y0, int x1, int y1, uint16_t color) const {
+        display::canvas().drawLine(sx(x0), sy(y0), sx(x1), sy(y1), color);
+    }
+    void drawFastHLine(int x, int y, int width, uint16_t color) const { fillRect(x, y, width, 1, color); }
+    void drawFastVLine(int x, int y, int height, uint16_t color) const { fillRect(x, y, 1, height, color); }
+};
 
 void rivet(int x, int y, uint16_t highlight = kMetalLight) {
     auto& c = display::canvas();
@@ -98,15 +126,6 @@ void structure(int x, int y, int w, int h, Surface kind) {
         return;
     }
     c.fillRect(x, y, w, h, kInk);
-    if (kind == Surface::Panel) {
-        c.fillRect(x + 1, y + 1, w - 2, h - 2, rgb(99, 81, 62));
-        c.drawFastHLine(x + 1, y + 1, w - 2, kGold);
-        c.drawFastVLine(x + 1, y + 2, h - 3, kMetalLight);
-        for (int row = 5; row < h - 3; row += 4) c.drawFastHLine(x + 3, y + row, w - 5, kRust);
-        rivet(x + w - 4, y + 4);
-        rivet(x + 2, y + h - 4);
-        return;
-    }
     const bool press = kind == Surface::Press;
     const uint16_t panel = press ? rgb(111, 73, 46) : rgb(84, 83, 76);
     c.fillRect(x + 2, y + 2, w - 4, h - 4, panel);
@@ -141,7 +160,7 @@ void hitEffect(int x, int y, const Game::Impact& hit) {
     const int radius = 2 + age / 2;
     if (hit.body) {
         if (age < 3) c.fillRect(x - 1, y - 1, 3, 3, kWarmWhite);
-        c.drawPixel(x - radius, y + 1, kTeam[1]);
+        c.drawPixel(x - radius, y + 1, hit.head ? kGold : kTeam[1]);
         c.drawPixel(x + radius, y - 2, kPale[1]);
         c.drawPixel(x, y - radius, kPale[1]);
         return;
@@ -152,8 +171,9 @@ void hitEffect(int x, int y, const Game::Impact& hit) {
     c.drawPixel(x + 1, y + radius, kGold);
 }
 
-void trooper(int x, int feet, const Game::Fighter& f, int team, uint32_t ms, bool local) {
-    auto& c = display::canvas();
+void trooper(int x, int feet, const Game::Fighter& f, int team, uint32_t ms, bool local,
+             Weapon weapon = Weapon::Rifle, float scale = 1.f) {
+    const SoldierCanvas c{x, feet, scale};
     if (f.dead) {
         if (f.dead >= Game::kRespawn - 20) {
             const int height = std::min(7, int(f.dead) - (Game::kRespawn - 20) + 1);
@@ -166,64 +186,89 @@ void trooper(int x, int feet, const Game::Fighter& f, int team, uint32_t ms, boo
     }
     const int facing = f.facing;
     const uint16_t light = f.hurt > 8 ? kWarmWhite : kTeam[team];
-    const int gait = !f.grounded ? 2 : std::fabs(f.velocity.x) < 7 ? 0 : ((ms / 73) & 1 ? 2 : -2);
-    const int helmet = f.grounded && gait ? 1 : 0;
+    const int stride = f.crouched ? 1 : 2;
+    const int gait = !f.grounded ? 2 : std::fabs(f.velocity.x) < 7 ? 0 : ((ms / 73) & 1 ? stride : -stride);
+    const int drop = f.crouched ? Game::kCrouchDrop : 0;
     if (f.grounded) c.fillRect(x - 6, feet - 1, 13, 1, kInk);
-    c.fillRect(x - 5 + gait, feet - 6, 4, 6, kInk);
-    c.fillRect(x + 1 - gait, feet - 6 - (!f.grounded ? 2 : 0), 4, 6, kInk);
-    c.fillRect(x - 4 + gait, feet - 5, 2, 3, kShade[team]);
-    c.fillRect(x + 2 - gait, feet - 5 - (!f.grounded ? 2 : 0), 2, 3, light);
-    c.fillRect(x - 5, feet - 12, 11, 8, kInk);
-    c.fillRect(x - 4, feet - 11, 9, 5, kShade[team]);
-    c.fillRect(x - 3, feet - 11, 7, 2, light);
-    c.fillRect(x - facing * 5 - 1, feet - 11, 3, 6, kShade[team]);
-    c.fillRect(x - 4, feet - 17 + helmet, 9, 6, kInk);
-    c.fillRect(x - 3, feet - 17 + helmet, 7, 2, light);
-    c.fillRect(x - 4, feet - 15 + helmet, 9, 2, light);
-    c.fillRect(x + facing * 2 - 1, feet - 14 + helmet, 4, 1, kPale[team]);
+    c.fillRect(x - 5 + gait, feet - 6 + drop, 4, 6 - drop, kInk);
+    c.fillRect(x + 1 - gait, feet - 6 + drop - (!f.grounded ? 2 : 0), 4, 6 - drop, kInk);
+    c.fillRect(x - 4 + gait, feet - 5 + drop / 2, 2, 3 - drop / 2, kShade[team]);
+    c.fillRect(x + 2 - gait, feet - 5 + drop / 2 - (!f.grounded ? 2 : 0), 2, 3 - drop / 2, light);
+    c.fillRect(x - 5, feet - 12 + drop, 11, 8, kInk);
+    c.fillRect(x - 4, feet - 11 + drop, 9, 5, kShade[team]);
+    c.fillRect(x - 3, feet - 11 + drop, 7, 2, light);
+    c.fillRect(x - facing * 5 - 1, feet - 11 + drop, 3, 6, kShade[team]);
+    c.fillRect(x - 4, feet - 17 + drop, 9, 6, kInk);
+    c.fillRect(x - 3, feet - 17 + drop, 7, 2, light);
+    c.fillRect(x - 4, feet - 15 + drop, 9, 2, light);
+    c.fillRect(x + facing * 2 - 1, feet - 14 + drop, 4, 1, kPale[team]);
 
-    const int shoulder = feet - Game::kShoulder;
-    const float kick = float(f.flash) / Game::kRecoilTicks;
-    const float recoil = 3.f * kick * kick;
-    const float lift = 2.5f * kick * kick * (f.aim.x >= 0 ? 1 : -1);
-    const int stockX = x + pixel(f.aim.x * (2 - recoil));
-    const int stockY = shoulder + pixel(f.aim.y * (2 - recoil));
-    const int endX = x + pixel(f.aim.x * (11 - recoil) + f.aim.y * lift);
-    const int endY = shoulder + pixel(f.aim.y * (11 - recoil) - f.aim.x * lift);
-    c.drawLine(stockX, stockY + 1, endX, endY + 1, kInk);
-    c.drawLine(stockX, stockY, endX, endY, kInk);
-    c.drawLine(stockX, stockY - 1, endX, endY - 1, kMetalLight);
-    const int gripX = x + pixel(f.aim.x * (5 - recoil));
-    const int gripY = shoulder + pixel(f.aim.y * (5 - recoil));
-    c.fillRect(gripX - 1, gripY + 1, 2, 2, light);
-    c.drawPixel(endX, endY, kMetalLight);
-
-    if (f.flash) {
-        const int age = Game::kRecoilTicks - f.flash;
-        const int puffX = endX + pixel(f.aim.x * (3 + age));
-        const int puffY = endY + pixel(f.aim.y * (3 + age)) - age / 2;
-        if (age < 2) {
-            muzzleFlash(puffX, puffY, age == 0);
-        } else {
-            c.drawPixel(puffX, puffY, age < 4 ? kMetalLight : kMetal);
-            c.drawPixel(puffX - facing * 2, puffY - 1, kMetal);
+    const int shoulder = feet - Game::kShoulder + drop;
+    if (weapon == Weapon::Knife) {
+        const int blade = f.flash ? 14 : 8;
+        const int tipX = x + pixel(f.aim.x * blade), tipY = shoulder + pixel(f.aim.y * blade);
+        c.drawLine(x + pixel(f.aim.x * 4), shoulder + pixel(f.aim.y * 4), tipX, tipY, kMetalLight);
+        c.drawLine(x + pixel(f.aim.x * 4), shoulder + pixel(f.aim.y * 4) + 1, tipX, tipY + 1, kWarmWhite);
+        if (f.flash) {
+            c.drawLine(tipX - pixel(f.aim.y * 5), tipY + pixel(f.aim.x * 5), tipX, tipY, kGold);
+            c.drawLine(tipX, tipY, tipX + pixel(f.aim.y * 4), tipY - pixel(f.aim.x * 4), kWarmWhite);
         }
-        c.drawPixel(x - facing * (4 + age), shoulder - 4 + age * age / 5, kGold);
+    } else {
+        const int barrel = weapon == Weapon::Sniper ? 17 : weapon == Weapon::Pistol ? 8 : weapon == Weapon::Shotgun ? 13 : 11;
+        const float kick = float(f.flash) / Game::kRecoilTicks;
+        const float recoil = 3.f * kick * kick;
+        const float lift = 2.5f * kick * kick * (f.aim.x >= 0 ? 1 : -1);
+        const int stockX = x + pixel(f.aim.x * (2 - recoil));
+        const int stockY = shoulder + pixel(f.aim.y * (2 - recoil));
+        const int endX = x + pixel(f.aim.x * (barrel - recoil) + f.aim.y * lift);
+        const int endY = shoulder + pixel(f.aim.y * (barrel - recoil) - f.aim.x * lift);
+        c.drawLine(stockX, stockY + 1, endX, endY + 1, kInk);
+        c.drawLine(stockX, stockY, endX, endY, kInk);
+        c.drawLine(stockX, stockY - 1, endX, endY - 1, kMetalLight);
+        const int gripX = x + pixel(f.aim.x * (5 - recoil));
+        const int gripY = shoulder + pixel(f.aim.y * (5 - recoil));
+        c.fillRect(gripX - 1, gripY + 1, 2, 2, light);
+        c.drawPixel(endX, endY, kMetalLight);
+
+        if (f.flash) {
+            const int age = Game::kRecoilTicks - f.flash;
+            const int puffX = endX + pixel(f.aim.x * (3 + age));
+            const int puffY = endY + pixel(f.aim.y * (3 + age)) - age / 2;
+            if (age < 2) {
+                muzzleFlash(c.sx(puffX), c.sy(puffY), age == 0);
+            } else {
+                c.drawPixel(puffX, puffY, age < 4 ? kMetalLight : kMetal);
+                c.drawPixel(puffX - facing * 2, puffY - 1, kMetal);
+            }
+            c.drawPixel(x - facing * (4 + age), shoulder - 4 + age * age / 5, kGold);
+        }
     }
-    if (local) {
-        const int sightX = x + pixel(f.aim.x * 23);
-        const int sightY = shoulder + pixel(f.aim.y * 23);
-        c.drawFastHLine(sightX - 2, sightY, 5, kInk);
-        c.drawFastVLine(sightX, sightY - 2, 5, kInk);
-        c.drawPixel(sightX, sightY, kPale[team]);
-        c.drawPixel(sightX + pixel(f.aim.x * 2), sightY + pixel(f.aim.y * 2), kTeam[team]);
-    } else if (f.hurt && f.health < Game::kHealth) {
-        c.fillRect(x - 6, feet - 21, 12, 2, kInk);
-        c.drawFastHLine(x - 5, feet - 21, std::max(1, f.health / 10), kTeam[team]);
+    if (!local && f.hurt && f.health < Game::kHealth) {
+        c.fillRect(x - 6, feet - 21 + drop, 12, 2, kInk);
+        c.drawFastHLine(x - 5, feet - 21 + drop, std::max(1, f.health / 10), kTeam[team]);
     }
     if (f.shield && (ms / 75) % 2 == 0) {
         c.drawFastVLine(x - 7, feet - 14, 10, kPale[team]);
         c.drawFastVLine(x + 7, feet - 14, 10, kPale[team]);
+    }
+}
+
+void sights(const Camera& camera, const Game::Fighter& fighter, Weapon weapon, int team) {
+    auto& c = display::canvas();
+    const Vec origin = fighter.shoulder();
+    const float length = Game::sightDistance(fighter, weapon);
+    const auto x = [&](float d) { return camera.x(origin.x + fighter.aim.x * d); };
+    const auto y = [&](float d) { return camera.y(origin.y + fighter.aim.y * d); };
+    const int start = weapon == Weapon::Sniper ? 19 : weapon == Weapon::Knife ? 9 : 15;
+    for (int d = start; d < length; d += 6) {
+        const float end = std::min(length, float(d + 2));
+        c.drawLine(x(d), y(d), x(end), y(end), kPale[team]);
+    }
+    if (length >= start) c.drawPixel(x(length), y(length), kTeam[team]);
+    if (weapon == Weapon::Knife && length >= Game::kKnifeReach) {
+        const int tipX = x(Game::kKnifeReach), tipY = y(Game::kKnifeReach);
+        const int dx = pixel(-fighter.aim.y * 2), dy = pixel(fighter.aim.x * 2);
+        c.drawLine(tipX - dx, tipY - dy, tipX + dx, tipY + dy, kGold);
     }
 }
 
@@ -236,20 +281,30 @@ void edgeArrow(bool right, int team) {
     c.fillTriangle(x + s, y, x + s * 7, y - 3, x + s * 7, y + 3, kTeam[team]);
 }
 
+void verticalArrow(int x, bool below, int team) {
+    auto& c = display::canvas();
+    const int y = below ? kBottomHud - 2 : kTopHud + 2;
+    const int s = below ? -1 : 1;
+    x = std::max(7, std::min(x, kW - 8));
+    c.fillTriangle(x, y, x - 5, y + s * 8, x + 5, y + s * 8, kInk);
+    c.fillTriangle(x, y + s, x - 3, y + s * 7, x + 3, y + s * 7, kTeam[team]);
+}
+
 void hud(const Game& game, int local) {
     auto& c = display::canvas();
     c.fillRect(0, 0, kW, kTopHud, kInk);
     c.drawFastHLine(0, kTopHud - 1, kW, rgb(100, 81, 63));
     for (int i = 0; i < 2; ++i) {
-        const int origin = i ? 168 : 13;
-        char label[12];
-        std::snprintf(label, sizeof(label), "P%d %u", i + 1, unsigned(game.score[i]));
-        ui::shadowText(label, origin + 12, 6, 1, kTeam[i]);
-        if (i == local) c.drawFastHLine(origin + 1, 12, 23, kTeam[i]);
+        const int origin = i ? 182 : 12;
+        char label[20];
+        std::snprintf(label, sizeof(label), "P%d %s %u", i + 1,
+                      weaponSpec(weaponAt(game.score[i])).label, unsigned(game.score[i]));
+        ui::shadowText(label, i ? 197 : 43, 5, 1, kTeam[i]);
+        if (i == local) c.drawFastHLine(origin, 13, 20, kTeam[i]);
         for (int j = 0; j < Game::kWinScore; ++j)
-            c.fillRect(origin + 32 + 4 * j, 5, 3, 5, j < game.score[i] ? kTeam[i] : rgb(64, 57, 59));
+            c.fillRect(origin + 4 * j, 10, 3, 2, j < game.score[i] ? kTeam[i] : rgb(64, 57, 59));
     }
-    ui::shadowText("FIRST 5", kW / 2, 7, 1, kWarmWhite);
+    ui::shadowText("ARMS RACE", kW / 2, 7, 1, kWarmWhite);
 
     const auto& f = game.fighters[local];
     c.fillRect(0, kBottomHud, kW, kH - kBottomHud, kInk);
@@ -257,11 +312,16 @@ void hud(const Game& game, int local) {
     ui::shadowText("HP", 12, 130, 1, kWarmWhite);
     c.fillRect(23, 127, 49, 5, rgb(62, 55, 60));
     if (f.health) c.fillRect(23, 127, 49 * f.health / Game::kHealth, 5, kTeam[local]);
+    const auto& spec = weaponSpec(weaponAt(game.score[local]));
+    if (!spec.magazine) {
+        ui::shadowText(spec.label, 202, 130, 1, kWarmWhite);
+        return;
+    }
     char ammo[12];
-    std::snprintf(ammo, sizeof(ammo), "%02u/%02u", unsigned(f.ammo), unsigned(Game::kMagazine));
+    std::snprintf(ammo, sizeof(ammo), "%02u/%02u", unsigned(f.ammo), unsigned(spec.magazine));
     ui::shadowText(f.reload ? "RELOAD" : ammo, 202, 130, 1, f.reload ? kGold : kWarmWhite);
     c.fillRect(224, 127, 11, 5, rgb(62, 55, 60));
-    const int rounds = f.reload ? 11 * (Game::kReload - f.reload) / Game::kReload : 11 * f.ammo / Game::kMagazine;
+    const int rounds = f.reload ? 11 * (spec.reload - f.reload) / spec.reload : 11 * f.ammo / spec.magazine;
     if (rounds) c.fillRect(224, 127, rounds, 5, kGold);
 }
 
@@ -294,36 +354,57 @@ namespace fragfest {
 void Game::draw(int local, const arcade::DrawCtx& ctx) {
     viewLocal_ = local;
     const auto& me = fighters[local];
-    const int camera = std::max(0, std::min(pixel(me.feet.x) - kW / 2, kWidth - kW));
+    const auto& spec = weaponSpec(weaponAt(score[local]));
+    const uint32_t elapsed = lastDrawMs_ ? ctx.nowMs - lastDrawMs_ : 16;
+    lastDrawMs_ = ctx.nowMs;
+    const float blend = float(std::min<uint32_t>(elapsed, 50)) / 70.f;
+    viewWidth_ += (spec.viewWidth - viewWidth_) * blend;
+    if (std::fabs(viewWidth_ - spec.viewWidth) < .25f) viewWidth_ = spec.viewWidth;
+    const float scale = kW / viewWidth_;
+    const float left = std::max(0.f, std::min(me.feet.x - viewWidth_ / 2, kWidth - viewWidth_));
+    const float high = kTopHud + 3.f - (me.feet.y - me.height()) * scale;
+    const float low = kBottomHud - 2.f - me.feet.y * scale;
+    const Camera camera{left, scale, std::max(high, std::min(68.5f * (1 - scale), low))};
     auto& c = display::canvas();
     c.setClipRect(0, kTopHud, kW, kBottomHud - kTopHud);
-    backdrop(0, 0, kW, kH, camera, ctx.nowMs);
-    ground(0, kFloor, kW, kH - kFloor, camera);
+    const int floor = camera.y(kFloor);
+    const int backdropY = floor - kH * 9 / 10;
+    if (backdropY > kTopHud) c.fillRect(0, kTopHud, kW, backdropY - kTopHud, rgb(38, 37, 46));
+    backdrop(0, backdropY, kW, kH, pixel(left), ctx.nowMs);
+    if (floor < kBottomHud) ground(0, floor, kW, kH - floor, pixel(left * scale));
     for (const Block& block : blocks) {
-        if (block.right <= camera || block.left >= camera + kW) continue;
-        structure(block.left - camera, block.top, block.right - block.left, block.bottom - block.top, block.kind);
+        if (block.right <= left || block.left >= left + viewWidth_) continue;
+        const int x = camera.x(block.left), y = camera.y(block.top);
+        structure(x, y, camera.x(block.right) - x, camera.y(block.bottom) - y, block.kind);
     }
     for (int i = 0; i < 2; ++i) {
         auto fighter = fighters[i];
-        const int x = pixel(fighter.feet.x) - camera;
+        const int x = camera.x(fighter.feet.x);
         if (x < -24 || x >= kW + 24) continue;
         if (i == local && mode_ == arcade::Mode::Client && phase_ != arcade::MatchPhase::MatchEnd)
-            aimWithStick(fighter, localPad_);
-        trooper(x, pixel(fighter.feet.y), fighter, i, ctx.nowMs, i == local);
+            aimFromPad(fighter, localPad_);
+        const Weapon weapon = weaponAt(score[i]);
+        if (i == local && !fighter.dead && phase_ != arcade::MatchPhase::MatchEnd) sights(camera, fighter, weapon, i);
+        trooper(x, camera.y(fighter.feet.y), fighter, i, ctx.nowMs, i == local, weapon, scale);
     }
     for (const Bullet& bullet : bullets) {
         if (!bullet.life) continue;
-        const int x = pixel(bullet.pos.x) - camera, y = pixel(bullet.pos.y);
+        const int x = camera.x(bullet.pos.x), y = camera.y(bullet.pos.y);
         if (x < -10 || x >= kW + 10) continue;
-        const int length = std::min(8, (kBulletLife - bullet.life) * 3);
-        c.drawLine(x - pixel(bullet.direction.x * length), y - pixel(bullet.direction.y * length), x, y,
+        const int length = std::min(8, (weaponSpec(bullet.weapon).life - bullet.life) * 3);
+        c.drawLine(camera.x(bullet.pos.x - bullet.direction.x * length),
+                   camera.y(bullet.pos.y - bullet.direction.y * length), x, y,
                    bullet.owner ? kTeam[1] : kGold);
         c.drawPixel(x, y, kWarmWhite);
     }
-    if (impact.ticks) hitEffect(pixel(impact.pos.x) - camera, pixel(impact.pos.y), impact);
+    if (impact.ticks) hitEffect(camera.x(impact.pos.x), camera.y(impact.pos.y), impact);
     const Fighter& foe = fighters[1 - local];
-    const int foeX = pixel(foe.feet.x) - camera;
-    if (!foe.dead && (foeX < 0 || foeX >= kW)) edgeArrow(foeX >= kW, 1 - local);
+    const int foeX = camera.x(foe.feet.x);
+    if (!foe.dead) {
+        if (foeX < 0 || foeX >= kW) edgeArrow(foeX >= kW, 1 - local);
+        else if (camera.y(foe.feet.y) < kTopHud) verticalArrow(foeX, false, 1 - local);
+        else if (camera.y(foe.feet.y - foe.height()) >= kBottomHud) verticalArrow(foeX, true, 1 - local);
+    }
     c.clearClipRect();
     hud(*this, local);
 
@@ -349,13 +430,25 @@ void Game::sfx(uint32_t events) {
     using sound::Note;
     static const Note shot[] = {{1460, 7}, {310, 15}, {168, 14}}, clang[] = {{2380, 9}, {1700, 17}},
         hit[] = {{495, 12}, {185, 23}}, down[] = {{210, 45}, {112, 80}},
+        sniper[] = {{1720, 9}, {285, 24}, {145, 30}}, shotgun[] = {{920, 8}, {220, 25}, {140, 22}},
+        pistol[] = {{1830, 7}, {400, 11}, {180, 9}}, slash[] = {{560, 12}, {330, 15}},
         jump[] = {{360, 12}, {530, 16}}, ready[] = {{740, 24}, {1140, 23}},
         win[] = {{650, 70}, {875, 70}, {1310, 115}}, lose[] = {{440, 70}, {330, 70}, {220, 115}};
     if (events & Finish) sound::play(winner() < 0 || winner() == viewLocal_ ? win : lose, 3, 5);
     else if (events & Knockout) sound::play(down, 2, 4);
     else if (events & BodyHit) sound::play(hit, 2, 3);
     else if (events & SteelHit) sound::play(clang, 2, 2);
-    else if (events & Shot) sound::play(shot, 3, 2);
+    else if (events & Shot) {
+        const int other = 1 - viewLocal_;
+        const int shooter = fighters[viewLocal_].flash >= fighters[other].flash ? viewLocal_ : other;
+        switch (weaponAt(score[shooter])) {
+            case Weapon::Sniper: sound::play(sniper, 3, 2); break;
+            case Weapon::Shotgun: sound::play(shotgun, 3, 2); break;
+            case Weapon::Pistol: sound::play(pistol, 3, 2); break;
+            case Weapon::Knife: sound::play(slash, 2, 2); break;
+            case Weapon::Rifle: sound::play(shot, 3, 2); break;
+        }
+    }
     else if (events & (Reloaded | Respawned)) sound::play(ready, 2, 2);
     else if (events & Jump) sound::play(jump, 2, 1);
 }
@@ -368,8 +461,8 @@ void drawCard(int x, int y, int w, int h, uint32_t ms) { drawPreview(x, y, w, h,
 
 void drawLobby(uint32_t ms) {
     drawPreview(0, 0, kW, kH, ms, true);
-    ui::shadowText("TILT MOVE   STICK AIM", kW / 2, 106, 1, kWarmWhite);
-    ui::shadowText("B JUMP   A FIRE", kW / 2, 114, 1, kWarmWhite);
+    ui::shadowText("STICK MOVE/JUMP/DUCK  TILT AIM", kW / 2, 106, 1, kWarmWhite);
+    ui::shadowText("STICK PRESS RELOAD  A ATTACK", kW / 2, 114, 1, kWarmWhite);
 }
 
 }  // namespace fragfest_view
