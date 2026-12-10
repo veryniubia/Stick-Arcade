@@ -1,14 +1,14 @@
 # Stick Arcade
 
-**一份固件，六款像素游戏。两台 StickS3，当面对战。**
+**一份固件，七款像素游戏。两台 StickS3，当面对战。**
 
 ![Stick Arcade 游戏启动首页，像素街机屏幕显示 PRESS ANY KEY](assets/screenshots/cover.png)
 
-Stick Arcade 是为 **M5Stack StickS3** 制作的开源体感游戏合集。双人对战时，两位玩家各用一台 StickS3，通过 **ESP‑NOW** 无线直连，无需路由器或互联网。六款游戏都支持在一台设备上单人对战，对手使用空输入。五分制游戏先到 5 分并领先的一方获胜，双方 5:5 判平局。
+Stick Arcade 是为 **M5Stack StickS3** 制作的开源体感游戏合集。双人对战时，两位玩家各用一台 StickS3，通过 **ESP‑NOW** 无线直连，无需路由器或互联网。七款游戏都支持在一台设备上单人对战，对手使用空输入。五分制游戏先到 5 分并领先的一方获胜，双方 5:5 判平局。
 
-[看六款游戏](#六款游戏) · [开始玩](#开始玩) · [English](#english)
+[看七款游戏](#七款游戏) · [开始玩](#开始玩) · [English](#english)
 
-## 六款游戏
+## 七款游戏
 
 ### LavaToss · 熔岩投掷战
 
@@ -46,6 +46,10 @@ Stick Arcade 是为 **M5Stack StickS3** 制作的开源体感游戏合集。双�
 
 ![MidDiff 双人画面，从第一人称视角看向沙漠老城的中门](assets/screenshots/middiff.png)
 
+### FragFest · 铆钉工厂横版射击 · 需要外接摇杆
+
+倾斜移动，摇杆瞄准，A 自动步枪，B 跳跃。在滚动镜头下穿梭于走道和钢铁掩体，击倒后 3 秒随机复活，先到 5 分并领先者获胜。[玩法说明](docs/fragfest.zh-CN.md)
+
 以上均为游戏在 StickS3 模拟器中运行时的截图。
 
 ## 开始玩
@@ -53,13 +57,13 @@ Stick Arcade 是为 **M5Stack StickS3** 制作的开源体感游戏合集。双�
 - **双人对战**：两台 StickS3 使用兼容固件。双方在启动器按 B 选同一款游戏，按 A 进入等待室，设备会自动配对。想随机打一局，双方都选 **RANDOM**。
 - **Android 联机**：一台 StickS3 也能和一部 Android 手机对战。在 StickS3 的设置中开启 **PHONE LINK**，手机加入设备热点后用 Stick Arcade Android 客户端进入同一款游戏。
 - **单人对战**。在游戏等待室按 B 进入。
-- **摇杆要求**：MidDiff 需要把 **M5Stack Unit Joystick2** 接到 StickS3 的 Grove 接口，双机对战时两边都要接。其余五款用设备内置的体感和 A/B 键即可游玩。
+- **摇杆要求**。MidDiff 和 FragFest 需要把 **M5Stack Unit Joystick2** 接到 StickS3 的 Grove 接口，双机对战时两边都要接。
 
 [固件发布](https://github.com/veryniubia/Stick-Arcade/releases) · [Android 联机说明](https://github.com/veryniubia/Stick-Arcade/blob/main/android/README.md) · [项目架构](https://github.com/veryniubia/Stick-Arcade/blob/main/docs/architecture.zh-CN.md) · [添加游戏](https://github.com/veryniubia/Stick-Arcade/blob/main/docs/adding-a-game.zh-CN.md) · [MIT 许可证](https://github.com/veryniubia/Stick-Arcade/blob/main/LICENSE)
 
 ## English
 
-**Six pixel-art games in one firmware. Two StickS3s for head-to-head play.**
+**Seven pixel-art games in one firmware. Two StickS3s for head-to-head play.**
 
 Stick Arcade is an open-source collection of motion-controlled games for the **M5Stack StickS3**. Each player holds their own device and connects directly over **ESP‑NOW**. No router or internet connection is needed. Every game supports solo play with neutral input for the second player. In five-point games, a player wins by reaching five with a lead, and 5–5 ends in a draw.
 
@@ -99,6 +103,10 @@ Line up a shot through the gate of a desert old town. Move with the joystick, tu
 
 ![MidDiff multiplayer, looking toward the desert town gate in first person](assets/screenshots/middiff.png)
 
+### FragFest · Rivet factory platform shooter · Joystick required
+
+Tilt to move, aim with the joystick, hold A to fire the automatic rifle, and press B to jump. Fight across a scrolling factory arena with steel cover and elevated catwalks. Respawn three seconds after a knockout and reach five points with a lead to win.
+
 All screenshots were captured in the StickS3 simulator.
 
 ### How to play
@@ -106,6 +114,6 @@ All screenshots were captured in the StickS3 simulator.
 - **Versus**. Run compatible firmware on two StickS3s. Both players use B to select the same game and A to open its lobby. Pairing starts automatically. Pick **RANDOM** on both devices to draw a game.
 - **Android multiplayer**. One StickS3 can play against an Android phone. Turn on **PHONE LINK** in the StickS3 settings, join the device's hotspot on the phone, and open the same game in the Stick Arcade Android app.
 - **Solo play**. Press B in the game lobby.
-- **Joystick**. MidDiff requires an **M5Stack Unit Joystick2** connected to the Grove port on each participating StickS3. The other five games use the built-in motion controls and A/B buttons.
+- **Joystick**. MidDiff and FragFest require an **M5Stack Unit Joystick2** connected to the Grove port on each participating StickS3.
 
 [Firmware releases](https://github.com/veryniubia/Stick-Arcade/releases) · [Android setup (Chinese)](https://github.com/veryniubia/Stick-Arcade/blob/main/android/README.md) · [Architecture](https://github.com/veryniubia/Stick-Arcade/blob/main/docs/architecture.md) · [Add a game](https://github.com/veryniubia/Stick-Arcade/blob/main/docs/adding-a-game.md) · [MIT License](https://github.com/veryniubia/Stick-Arcade/blob/main/LICENSE)

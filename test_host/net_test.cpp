@@ -15,6 +15,7 @@
 #undef private
 
 #include "games/bumperduel/bumperduel.h"
+#include "games/fragfest/fragfest.h"
 #include "games/throwhalla/throwhalla.h"
 #include "games/samuraiduel/samuraiduel.h"
 #include "games/middiff/middiff.h"
@@ -32,6 +33,8 @@ void MidDiffGame::draw(int, const arcade::DrawCtx&) {}
 void MidDiffGame::sfx(uint32_t) {}
 void hwy::Race::draw(int, const arcade::DrawCtx&) {}
 void hwy::Race::sfx(uint32_t) {}
+void fragfest::Game::draw(int, const arcade::DrawCtx&) {}
+void fragfest::Game::sfx(uint32_t) {}
 
 static int failures = 0;
 
@@ -992,7 +995,66 @@ static void testHwyDriftOverNetwork() {
     CHECK(mirror.track==hwy::Track::CopperMill);
 }
 
+static void testFragFestOverNetwork(float loss) {
+    Link link;
+    link.loss = loss;
+    link.latency = loss ? 22 : 0;
+    link.jitter = loss ? 15 : 0;
+    auto& client = link.add(kClient, 0, &kFragFestInfo);
+    auto& host = link.add(kHost, 0, &kFragFestInfo);
+    using Frag = fragfest::Game;
+    using arcade::MatchPhase;
+    auto& game = *static_cast<Frag*>(host.gi.game);
+    auto& view = *static_cast<Frag*>(client.gi.game);
+    CHECK(link.runUntil(10000, [&] { return bothPlaying(link); }));
+
+    game.fighters[1].feet = {53, Frag::kFloor};
+    client.in.pad.aim = 32;
+    client.in.pad.stickX = -90;
+    client.in.pad.stickY = 55;
+    ++client.in.pad.bCount;
+    CHECK(link.runUntil(1000, [&] {
+        const auto& f = view.fighters[1];
+        return f.feet.x > 54 && f.feet.y < 113 && f.aim.x < -.8f && f.aim.y < -.4f && f.facing == -1;
+    }));
+    client.in.pad.aim = 0;
+    client.in.pad.stickX = -100;
+    client.in.pad.stickY = 0;
+    link.run(120);
+
+    for (int point = 1; point <= Frag::kWinScore; ++point) {
+        game.fighters[0] = Frag::Fighter{};
+        game.fighters[0].feet = {40, Frag::kFloor};
+        game.fighters[0].health = Frag::kDamage;
+        game.fighters[1].feet = {90, Frag::kFloor};
+        game.fighters[1].velocity = {};
+        ++client.in.pad.aCount;
+        CHECK(link.runUntil(1800, [&] { return view.score[1] == point; }));
+        CHECK(game.score[1] == point && view.fighters[0].dead != 0);
+    }
+    CHECK(link.runUntil(2000, [&] { return view.phase() == MatchPhase::MatchEnd; }));
+    CHECK(view.winner() == 1 && game.winner() == 1);
+    arcade::Writer authoritative, mirrored;
+    game.encode(authoritative);
+    view.encode(mirrored);
+    CHECK(authoritative.n == mirrored.n && !std::memcmp(authoritative.buf, mirrored.buf, authoritative.n));
+    CHECK(link.maxLen < arcade::kMaxPacket);
+    const auto match = host.s.matchId_;
+    host.in.again = true;
+    link.run(250);
+    CHECK(host.s.matchId_ == match);
+    client.in.again = true;
+    CHECK(link.runUntil(5000, [&] { return bothPlaying(link) && host.s.matchId_ != match; }));
+    CHECK(view.score[0] == 0 && view.score[1] == 0);
+    link.cut = true;
+    CHECK(link.runUntil(1800, [&] { return host.s.status() == Status::LinkLost && client.s.status() == Status::LinkLost; }));
+    link.cut = false;
+    CHECK(link.runUntil(2000, [&] { return bothPlaying(link); }));
+}
+
 int main() {
+    testFragFestOverNetwork(0);
+    testFragFestOverNetwork(.2f);
     testHwyDriftOverNetwork();
     testRandomPairing(false);
     testRandomPairing(true);

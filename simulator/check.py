@@ -105,7 +105,8 @@ def main():
     check_wheel()
     images = []
     games = [('throwhalla', 'LavaToss'), ('big-bump', 'BigBump'), ('moonduel', 'MoonDuel'),
-             ('hwydrift', 'TurboRush'), ('snowduel', 'SnowDown'), ('middiff', 'MidDiff')]
+             ('hwydrift', 'TurboRush'), ('snowduel', 'SnowDown'), ('middiff', 'MidDiff'),
+             ('fragfest', 'FragFest')]
     for index, (name, title) in enumerate(games):
         actions = menu(index + 1)
         tap(actions, 100, 'a')  # Enter from the real launcher.
@@ -117,6 +118,11 @@ def main():
                         (205, 'yaw', 15), (230, 'yaw', 0), (235, 'pitch', -15)]
         elif name == 'hwydrift':
             actions += [(0, 'connected', 0), (195, 'tilt', -20), (231, 'tilt', 0)]
+        elif name == 'fragfest':
+            actions += [(148, 'shot', 'spawn.ppm'), (171, 'joyX', -85), (171, 'joyY', 72),
+                        (174, 'tilt', 24), (224, 'shot', 'jump-fire.ppm'),
+                        (248, 'joyX', 0), (248, 'joyY', 0), (252, 'tilt', 0)]
+            tap(actions, 213, 'b')
         else:
             actions += [(170, 'tilt', 25), (220, 'tilt', -20), (250, 'tilt', 0)]
         actions += [(200, 'a', 1), (230, 'a', 0)]
@@ -145,6 +151,19 @@ def main():
         elif name == 'hwydrift':
             assert float(rows[215]['wheelTilt']) < -17 and int(rows[215]['joyX']) == 0
             assert any(e['event'] == 'lobby' and e['value'] == '7' for e in events)
+        elif name == 'fragfest':
+            assert any(e['event'] == 'lobby' and e['value'] == '9' for e in events)
+            assert float(rows[215]['tilt']) > 20 and int(rows[215]['joyX']) < -60 and int(rows[215]['joyY']) > 55
+            assert rows[215]['b'] == '0' and rows[213]['b'] == '1'
+            spawn = Image.open(out / 'spawn.ppm')
+            airborne = Image.open(out / 'jump-fire.ppm')
+            team = spawn.getpixel((15, 12))
+            def soldier(im):
+                return [(x, y) for y in range(35, 121) for x in range(12, 228) if im.getpixel((x, y)) == team]
+            before, after = soldier(spawn), soldier(airborne)
+            assert len(before) >= 10 and len(after) >= 10
+            assert min(y for x, y in after) < min(y for x, y in before) - 15
+            assert spawn.crop((176, 124, 240, 135)).tobytes() != airborne.crop((176, 124, 240, 135)).tobytes()
         else:
             field = 'driveTilt' if index == 1 else 'tilt'
             assert float(rows[200][field]) > 20, (name, rows[200])
@@ -177,7 +196,7 @@ def main():
     print('PASS MidDiff pose: hold left/right, return to centre, recover from both stops')
 
     # Settings changes persist separately for each virtual device.
-    actions = menu(7)
+    actions = menu(len(games) + 1)
     tap(actions, 116, 'a')
     tap(actions, 126, 'a')
     actions += [(130, 'shot', 'settings.ppm')]
@@ -185,13 +204,17 @@ def main():
     saved = out / 'settings-1.bin'
     assert saved.exists()
     before = saved.read_bytes()
-    run('settings', menu(7) + [(124, 'shot', 'launcher.ppm')], 130)
+    run('settings', menu(len(games) + 1) + [(124, 'shot', 'launcher.ppm')], 130)
     assert saved.read_bytes() == before
     images.append(('settings', Image.open(out / 'settings.ppm').copy()))
     # Missing joystick must prevent starting MidDiff.
     actions = menu(6) + [(0, 'connected', 0)]
     tap(actions, 100, 'a')
     _, _, events = run('no-joystick', actions, 150)
+    assert not any(e['event'] == 'lobby' for e in events), events
+    actions = menu(7) + [(0, 'connected', 0)]
+    tap(actions, 105, 'a')
+    _, _, events = run('fragfest-no-joystick', actions, 150)
     assert not any(e['event'] == 'lobby' for e in events), events
     print('PASS settings persistence and missing joystick gate')
     actions = menu(4) + [(0, 'connected', 0)]
@@ -214,6 +237,7 @@ def main():
     check_link('random-middiff', 0, None, both_sticks=True)
     check_link('hwydrift-link', 4, None)
     check_link('snowduel-link', 5, images)
+    check_link('fragfest-link', 7, images)
     subprocess.run([str(EXE), '--frames', '20', '--output', str(OUT / 'window')], check=True, timeout=15)
     print('PASS Windows window/control creation, painting and clean exit')
     sheet = Image.new('RGB', (3 * 500, ((len(images) + 2) // 3) * 520), '#141827')
@@ -251,11 +275,16 @@ def check_link(name, index, images, both_sticks=False):
                         (590, 'shot', 'race.ppm')]
         if name == 'snowduel-link':
             actions += [(545, 'a', 1), (571, 'a', 0), (577, 'b', 1), (579, 'b', 0)]
+        if name == 'fragfest-link':
+            sign = 1 if device == 1 else -1
+            actions += [(540, 'tilt', 26 * sign), (546, 'joyX', 85 * sign), (546, 'joyY', 35),
+                        (560, 'a', 1), (589, 'a', 0), (593, 'tilt', 0)]
+            tap(actions, 575, 'b')
         actions += [(600, 'shot', 'online.ppm')]
         script = out / 'input.txt'
         script.write_text(''.join(f'{f} {k} {v}\n' for f, k, v in sorted(actions)))
-        # With six eligible games this seed selects MidDiff for the calibration check.
-        seed = 121 if device == 1 else (157 if both_sticks else 132)
+        # With seven eligible games this seed selects MidDiff for the calibration check.
+        seed = 121 if device == 1 else (167 if both_sticks else 132)
         procs.append(subprocess.Popen([str(EXE), '--headless', '--realtime', '--seed', str(seed), '--frames', '620',
                                       '--device', str(device), '--script', str(script), '--output', str(out)]))
     try:
@@ -278,7 +307,7 @@ def check_link(name, index, images, both_sticks=False):
         if images is not None:
             images.append((f'{name} device {device}', Image.open(out / 'online.ppm').copy()))
     assert roles == {'1', '2'}, roles
-    expected = {'8'} if index == 5 else {'7'} if index == 4 else {'6'} if both_sticks else {'1', '4', '5', '7', '8'}
+    expected = {3: {'5'}, 4: {'7'}, 5: {'8'}, 7: {'9'}}.get(index, {'6'} if both_sticks else {'1', '4', '5', '7', '8'})
     assert len(games) == 1 and games <= expected, games
     if name == 'hwydrift-link':
         views = [Image.open(OUT / f'{name}-{device}' / 'race.ppm') for device in (1, 2)]

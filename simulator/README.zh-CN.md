@@ -1,6 +1,6 @@
 # StickS3 桌面模拟器
 
-Windows 上的项目级 StickS3 硬件接口模拟器。运行原来的 `src/main.cpp`、启动动画、启动器、设置、六款游戏、输入处理及联机会话代码，只有屏幕后端和 ESP-NOW 传输层替换为桌面实现。无需连接实体设备。
+Windows 上的项目级 StickS3 硬件接口模拟器。运行原来的 `src/main.cpp`、启动动画、启动器、设置、游戏、输入处理及联机会话代码，只有屏幕后端和 ESP-NOW 传输层替换为桌面实现。无需连接实体设备。
 
 ## 启动
 
@@ -46,6 +46,8 @@ python simulator/run.py --no-build
 
 暂停会冻结虚拟时间。A/B 面板按钮产生约 100 ms 短按；持续按键请使用键盘。失去窗口焦点时释放键盘，双窗口测试时避免出现卡住的按键。
 
+FragFest 使用左右方向键移动、WASD 瞄准、Z 开火、X 跳跃。选中 FragFest 卡片前打开 **Joystick2 connected**。
+
 ## 双设备联机
 
 启动两个实例，分别指定设备编号：
@@ -64,7 +66,7 @@ python simulator/run.py --no-build --device 2
 .\.venv\Scripts\python.exe simulator/check.py
 ```
 
-验证六款游戏从真实启动器进入单人、按键长按、IMU、摇杆、竖屏、双摇退出、设置持久化、缺少摇杆时的入口限制，以及两个完整应用实例之间的联机。此验证脚本额外需要 Pillow（`python -m pip install pillow`）。产物在 `.pio/sticks3-simulator/checks/`。
+验证游戏从真实启动器进入单人、按键长按、IMU、摇杆、竖屏、双摇退出、设置持久化、缺少摇杆时的入口限制，以及两个完整应用实例之间的联机。此验证脚本额外需要 Pillow（`python -m pip install pillow`）。产物在 `.pio/sticks3-simulator/checks/`。
 
 也可编写输入脚本，每行格式为 `帧号 输入 值`，状态持续到下一次变更：
 

@@ -18,6 +18,7 @@ TESTS = {
     'snowduel_test': ['src/games/snowduel/snowduel.cpp'],
     'samuraiduel_test': ['src/games/samuraiduel/samuraiduel.cpp'],
     'middiff_test': ['src/games/middiff/middiff.cpp'],
+    'fragfest_test': ['src/games/fragfest/fragfest.cpp'],
     'hwydrift_test': ['src/games/hwydrift/hwydrift.cpp', 'src/games/hwydrift/course.cpp',
                       'src/games/hwydrift/hwydrift_audio.cpp'],
     'input_test': [],
@@ -27,6 +28,7 @@ TESTS = {
                  'src/games/bumperduel/bumperduel.cpp',
                  'src/games/samuraiduel/samuraiduel.cpp',
                  'src/games/middiff/middiff.cpp',
+                 'src/games/fragfest/fragfest.cpp',
                  'src/games/hwydrift/hwydrift.cpp', 'src/games/hwydrift/course.cpp'],
 }
 

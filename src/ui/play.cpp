@@ -82,9 +82,19 @@ bool liveB() {
 // charge in progress neither fires nor stops, and presses made for the confirmation never reach the game.
 PadInput makePad() {
     PadInput p;
-    if (g_entry->info->needsJoystick) {
+    const auto& info = *g_entry->info;
+    if (info.gyroScope) {
         p.aim = input::lookYawDeg();
         p.pitch = input::lookPitchDeg();
+    } else if (strcmp(info.id, "snowduel") == 0) {
+        // SnowDuel steers relative to gravity in physical degrees.
+        p.aim = debug::aim(input::rawTiltDeg());
+    } else if (info.tiltWheel) {
+        p.aim = debug::aim(input::wheelTiltDeg());
+    } else {
+        p.aim = debug::aim(info.portrait ? input::driveTiltDeg() : input::tiltDeg() * settings::aimGain());
+    }
+    if (info.needsJoystick) {
         p.jumpX = joystick::pressX();
         p.jumpY = joystick::pressY();
         if (!g_exitAsk) {
@@ -94,13 +104,6 @@ PadInput makePad() {
         } else {
             p.jumpCount = g_frozenJumpCount - g_jumpSkip;
         }
-    } else if (strcmp(g_entry->info->id, "snowduel") == 0) {
-        // SnowDuel steers relative to gravity in physical degrees.
-        p.aim = debug::aim(input::rawTiltDeg());
-    } else if (g_entry->info->tiltWheel) {
-        p.aim = debug::aim(input::wheelTiltDeg());
-    } else {
-        p.aim = debug::aim(g_entry->info->portrait ? input::driveTiltDeg() : input::tiltDeg() * settings::aimGain());
     }
     if (g_exitAsk) {
         p.a = g_frozenA;
